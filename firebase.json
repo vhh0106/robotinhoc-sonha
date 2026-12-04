@@ -1,0 +1,44 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-tinhctiuhcktnitr-b1615a7b-e0fc-416e-abdd-2bc84f366e50",
+      "rules": "firestore.rules"
+    }
+  ],
+  "hosting": {
+    "site": "robotinhoc-sonha",
+    "public": "dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-store, no-cache, must-revalidate, proxy-revalidate"
+          },
+          {
+            "key": "Pragma",
+            "value": "no-cache"
+          },
+          {
+            "key": "Expires",
+            "value": "0"
+          }
+        ]
+      }
+    ],
+    "cleanUrls": true,
+    "trailingSlash": false
+  }
+}

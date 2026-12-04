@@ -1,0 +1,423 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Database: Cloud Firestore Enterprise named database
+//   `ai-studio-tinhctiuhcktnitr-b1615a7b-e0fc-416e-abdd-2bc84f366e50`
+// Project: `gen-lang-client-0677896995`
+//
+// Architectural Note:
+//   This database is shared with the existing school web application which
+//   currently uses custom PIN/roster authentication backed by the `students`
+//   and `teachers` collections (0 Firebase Auth users). All existing
+//   collections (`test/connection`, `assignments`, `students`, `classes`,
+//   `results`, `achievements`, `teachers`, `feedbacks`) are preserved 100%
+//   intact to guarantee zero breaking changes.
+//   The three new collections (`robo_profiles`, `robo_questions`,
+//   `robo_attempts`) match this authentication model while enforcing strict
+//   schema (`hasAll` / `hasOnly`), CEL type safety, enum values, numeric
+//   range bounds, ID consistency/immutability, and string/list size limits.
+//
+// Existing Collections (Preserved Intact):
+//   - test/connection: Health-check document (read-only)
+//   - assignments/{assignmentId}: Class assignments
+//   - students/{studentId}: Student roster accounts
+//   - classes/{classId}: School classes
+//   - results/{resultId}: Student exercise results
+//   - achievements/{recordId}: Student achievement badges (immutable)
+//   - teachers/{username}: Teacher & Admin accounts ('admin' undeletable)
+//   - feedbacks/{feedbackId}: User feedback records
+//
+// New Collections for 3D Roblox Learning Game:
+//
+// Collection: robo_profiles
+// Document ID: {studentId} (matches students/{studentId})
+// Fields:
+//   - studentId: string (required, 1..128 chars, equals doc ID, immutable)
+//   - studentName: string (optional, <= 100 chars)
+//   - classCode: string (optional, <= 32 chars)
+//   - grade: number (optional, 1..12)
+//   - avatarCreated: bool (required)
+//   - avatar: map (required, allowed keys: nickname, skinColor, shirtColor,
+//       pantsColor, face, hat, weapon; all bounded strings)
+//   - stats: map (required, allowed keys: totalScore, coins, xp, level, stars,
+//       monstersDefeated [all numbers >= 0 with upper bounds],
+//       stagesCompleted [list <= 200])
+//   - updatedAt: string (required, 1..64 chars, ISO 8601)
+//
+// Collection: robo_questions
+// Document ID: {questionId}
+// Fields:
+//   - id: string (required, 1..128 chars, equals doc ID, immutable)
+//   - subject: string (required, in ['tin-hoc', 'cong-nghe'])
+//   - grade: int (required, in [3, 4, 5])
+//   - topic: string (required, 1..200 chars)
+//   - lessonId: string (required, 1..64 chars)
+//   - lessonName: string (optional, <= 200 chars)
+//   - difficulty: string (required, in ['Dễ', 'Trung bình', 'Khó'])
+//   - isAdvanced: bool (optional)
+//   - question: string (required, 1..1000 chars)
+//   - options: list (required, 2..6 strings, each 1..500 chars)
+//   - correctIndex: int (required, 0 <= correctIndex < options.size())
+//   - explanation: string (optional, <= 1000 chars)
+//   - points: number (required, 10..1000)
+//   - createdAt: string (optional, <= 64 chars, immutable if present)
+//   - updatedAt: string (optional, <= 64 chars)
+//
+// Collection: robo_attempts
+// Document ID: {attemptId} (immutable after creation; update denied)
+// Fields:
+//   - id: string (required, 1..128 chars, equals doc ID)
+//   - studentId: string (required, 1..128 chars)
+//   - studentName: string (required, 1..100 chars)
+//   - classCode: string (required, <= 32 chars)
+//   - subject: string (required, in ['tin-hoc', 'cong-nghe'])
+//   - stageId: string (required, 1..128 chars)
+//   - lessonId: string (optional, <= 64 chars)
+//   - mode: string (optional, in ['lesson', 'advanced'])
+//   - stageName: string (required, 1..200 chars)
+//   - grade: int (required, in [3, 4, 5])
+//   - score: number (required, 0..50000)
+//   - coinsEarned: number (optional, 0..50000)
+//   - xpEarned: number (optional, 0..50000)
+//   - stars: number (required, 0..3)
+//   - monstersDefeated: number (optional, 0..100)
+//   - totalQuestions: number (required, 0..200)
+//   - correctCount: number (required, 0..200, <= totalQuestions)
+//   - durationSeconds: number (optional, 0..86400)
+//   - completed: bool (required)
+//   - answers: list (optional, <= 100 items)
+//   - createdAt: string (required, 1..64 chars, ISO 8601)
+//
+// ===============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny all unspecified paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitive validation helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    // Standard Firebase Auth & ownership helpers (ready for Firebase Auth migration)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        (isAuthenticated() && request.resource.data.uid == request.auth.uid);
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Reusable bounded-type validation helpers for Roblox game collections
+    function isOptionalBoundedString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalBoundedNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    // Health check test doc for testConnection()
+    match /test/connection {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Assignments collection (per classCode)
+    match /assignments/{assignmentId} {
+      function isValidAssignment(data) {
+        return data.keys().hasAll(['id', 'classCode', 'subjects', 'createdAt'])
+          && data.keys().hasOnly(['id', 'classCode', 'pin', 'subjects', 'teacherName', 'createdAt', 'note'])
+          && data.id is string && data.id.size() <= 128
+          && data.classCode is string && data.classCode.size() <= 32
+          && (!('pin' in data) || (data.pin is string && data.pin.size() <= 32))
+          && data.subjects is list && data.subjects.size() <= 20
+          && (!('teacherName' in data) || (data.teacherName is string && data.teacherName.size() <= 100))
+          && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+          && data.createdAt is string && data.createdAt.size() <= 64;
+      }
+
+      allow read: if true;
+      allow create, update: if isValidId(assignmentId) && isValidAssignment(incoming());
+      allow delete: if true;
+    }
+
+    // Student roster accounts collection
+    match /students/{studentId} {
+      function isValidStudent(data) {
+        return data.keys().hasAll(['id', 'studentName', 'classCode', 'createdAt'])
+          && data.keys().hasOnly(['id', 'studentName', 'classCode', 'studentCode', 'gender', 'pin', 'createdAt', 'note'])
+          && data.id is string && data.id.size() <= 128
+          && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100
+          && data.classCode is string && data.classCode.size() <= 32
+          && (!('studentCode' in data) || (data.studentCode is string && data.studentCode.size() <= 64))
+          && (!('gender' in data) || (data.gender is string && data.gender.size() <= 20))
+          && (!('pin' in data) || (data.pin is string && data.pin.size() <= 32))
+          && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+          && data.createdAt is string && data.createdAt.size() <= 64;
+      }
+
+      allow read: if true;
+      allow create, update: if isValidId(studentId) && isValidStudent(incoming());
+      allow delete: if true;
+    }
+
+    // Classes collection
+    match /classes/{classId} {
+      function isValidClass(data) {
+        return data.keys().hasAll(['id', 'classCode'])
+          && data.keys().hasOnly(['id', 'classCode', 'name', 'grade', 'createdAt', 'teacherName'])
+          && data.id is string && data.id.size() <= 64
+          && data.classCode is string && data.classCode.size() <= 32
+          && (!('name' in data) || (data.name is string && data.name.size() <= 100))
+          && (!('grade' in data) || (data.grade is number || data.grade is string))
+          && (!('teacherName' in data) || (data.teacherName is string && data.teacherName.size() <= 100))
+          && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+      }
+
+      allow read: if true;
+      allow create, update: if isValidId(classId) && isValidClass(incoming());
+      allow delete: if true;
+    }
+
+    // Student exercise results collection
+    match /results/{resultId} {
+      function isValidResult(data) {
+        return data.keys().hasAll(['id', 'studentName', 'classCode', 'subjectId', 'lessonId', 'score', 'accuracy', 'completedAt'])
+          && data.keys().hasOnly(['id', 'studentName', 'classCode', 'pin', 'subjectId', 'lessonId', 'lessonTitle', 'score', 'accuracy', 'timeSpentSeconds', 'completedAt'])
+          && data.id is string && data.id.size() <= 128
+          && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100
+          && data.classCode is string && data.classCode.size() <= 32
+          && (!('pin' in data) || (data.pin is string && data.pin.size() <= 32))
+          && data.subjectId is string && data.subjectId.size() <= 64
+          && (data.lessonId is number || (data.lessonId is string && data.lessonId.size() <= 64))
+          && (!('lessonTitle' in data) || (data.lessonTitle is string && data.lessonTitle.size() <= 200))
+          && data.score is number && data.score >= 0 && data.score <= 100
+          && data.accuracy is number && data.accuracy >= 0 && data.accuracy <= 100
+          && (!('timeSpentSeconds' in data) || (data.timeSpentSeconds is number && data.timeSpentSeconds >= 0))
+          && data.completedAt is string && data.completedAt.size() <= 64;
+      }
+
+      allow read: if true;
+      allow create, update: if isValidId(resultId) && isValidResult(incoming());
+      allow delete: if true;
+    }
+
+    // Student digital achievement badges
+    match /achievements/{recordId} {
+      function isValidAchievement(data) {
+        return data.keys().hasAll(['id', 'studentName', 'classCode', 'achievementId', 'unlockedAt'])
+          && data.keys().hasOnly(['id', 'studentName', 'classCode', 'achievementId', 'unlockedAt'])
+          && data.id is string && data.id.size() <= 128
+          && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100
+          && data.classCode is string && data.classCode.size() <= 32
+          && data.achievementId is string && data.achievementId.size() <= 64
+          && data.unlockedAt is string && data.unlockedAt.size() <= 64;
+      }
+
+      allow read: if true;
+      allow create: if isValidId(recordId) && isValidAchievement(incoming());
+      allow update, delete: if false;
+    }
+
+    // Teacher & Admin accounts
+    match /teachers/{username} {
+      function isValidTeacher(data) {
+        return data.keys().hasAll(['username', 'name', 'school', 'createdAt'])
+          && data.keys().hasOnly(['username', 'password', 'name', 'role', 'school', 'assignedClasses', 'createdAt'])
+          && data.username is string && data.username.size() >= 1 && data.username.size() <= 64
+          && (!('password' in data) || (data.password is string && data.password.size() <= 128))
+          && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+          && (!('role' in data) || (data.role in ['admin', 'teacher']))
+          && data.school is string && data.school.size() >= 1 && data.school.size() <= 200
+          && (!('assignedClasses' in data) || (data.assignedClasses is list && data.assignedClasses.size() <= 50))
+          && data.createdAt is string && data.createdAt.size() <= 64;
+      }
+
+      allow read: if true;
+      allow create, update: if isValidId(username) && isValidTeacher(incoming());
+      allow delete: if isValidId(username) && username != 'admin';
+    }
+
+    // Feedbacks collection (submitted from feedback form, managed by admin in real-time)
+    match /feedbacks/{feedbackId} {
+      function isValidFeedback(data) {
+        return data.keys().hasAll(['id', 'name', 'role', 'category', 'rating', 'message', 'createdAt'])
+          && data.keys().hasOnly(['id', 'name', 'role', 'contact', 'category', 'rating', 'message', 'status', 'adminResponse', 'createdAt', 'updatedAt'])
+          && data.id is string && data.id.size() <= 128
+          && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+          && data.role is string && (data.role in ['student', 'teacher', 'parent', 'other'])
+          && (!('contact' in data) || (data.contact is string && data.contact.size() <= 128))
+          && data.category is string && data.category.size() <= 100
+          && data.rating is number && data.rating >= 1 && data.rating <= 5
+          && data.message is string && data.message.size() >= 1 && data.message.size() <= 2000
+          && (!('status' in data) || (data.status in ['pending', 'in_progress', 'resolved']))
+          && (!('adminResponse' in data) || (data.adminResponse is string && data.adminResponse.size() <= 1000))
+          && data.createdAt is string && data.createdAt.size() <= 64
+          && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+      }
+
+      allow read: if true;
+      allow create, update: if isValidId(feedbackId) && isValidFeedback(incoming());
+      allow delete: if isValidId(feedbackId);
+    }
+
+    // ===============================================================
+    // New Collections for Realtime 3D Roblox Learning Game
+    // ===============================================================
+
+    // 3D Roblox student profiles (avatar customization & game progression stats)
+    match /robo_profiles/{studentId} {
+      function isValidRoboAvatar(av) {
+        return av is map
+          && av.keys().hasOnly(['nickname', 'skinColor', 'shirtColor', 'pantsColor', 'face', 'hat', 'weapon'])
+          && isOptionalBoundedString(av, 'nickname', 64)
+          && isOptionalBoundedString(av, 'skinColor', 32)
+          && isOptionalBoundedString(av, 'shirtColor', 32)
+          && isOptionalBoundedString(av, 'pantsColor', 32)
+          && isOptionalBoundedString(av, 'face', 32)
+          && isOptionalBoundedString(av, 'hat', 32)
+          && isOptionalBoundedString(av, 'weapon', 32);
+      }
+
+      function isValidRoboStats(st) {
+        return st is map
+          && st.keys().hasOnly(['totalScore', 'coins', 'xp', 'level', 'stars', 'monstersDefeated', 'stagesCompleted'])
+          && isOptionalBoundedNumber(st, 'totalScore', 0, 100000000)
+          && isOptionalBoundedNumber(st, 'coins', 0, 100000000)
+          && isOptionalBoundedNumber(st, 'xp', 0, 100000000)
+          && isOptionalBoundedNumber(st, 'level', 0, 10000)
+          && isOptionalBoundedNumber(st, 'stars', 0, 100000)
+          && isOptionalBoundedNumber(st, 'monstersDefeated', 0, 10000000)
+          && (!('stagesCompleted' in st) || (st.stagesCompleted is list && st.stagesCompleted.size() <= 200));
+      }
+
+      function isValidRoboProfile(data) {
+        return data.keys().hasAll(['studentId', 'avatarCreated', 'avatar', 'stats', 'updatedAt'])
+          && data.keys().hasOnly(['studentId', 'studentName', 'classCode', 'grade', 'avatarCreated', 'avatar', 'stats', 'updatedAt'])
+          && data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128
+          && isOptionalBoundedString(data, 'studentName', 100)
+          && isOptionalBoundedString(data, 'classCode', 32)
+          && isOptionalBoundedNumber(data, 'grade', 1, 12)
+          && data.avatarCreated is bool
+          && isValidRoboAvatar(data.avatar)
+          && isValidRoboStats(data.stats)
+          && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+      }
+
+      allow read: if true;
+      allow create: if isValidId(studentId)
+        && isValidRoboProfile(incoming())
+        && incoming().studentId == studentId;
+      allow update: if isValidId(studentId)
+        && isValidRoboProfile(incoming())
+        && incoming().studentId == resource.data.studentId;
+      allow delete: if isValidId(studentId);
+    }
+
+    // 3D Roblox curriculum question bank (Tin học & Công nghệ lớp 3, 4, 5)
+    match /robo_questions/{questionId} {
+      function isValidOptionItem(opt) {
+        return opt is string && opt.size() >= 1 && opt.size() <= 500;
+      }
+
+      function isValidOptionsList(opts) {
+        return opts is list
+          && opts.size() >= 2
+          && opts.size() <= 6
+          && isValidOptionItem(opts[0])
+          && isValidOptionItem(opts[1])
+          && (opts.size() < 3 || isValidOptionItem(opts[2]))
+          && (opts.size() < 4 || isValidOptionItem(opts[3]))
+          && (opts.size() < 5 || isValidOptionItem(opts[4]))
+          && (opts.size() < 6 || isValidOptionItem(opts[5]));
+      }
+
+      function isValidRoboQuestion(data) {
+        return data.keys().hasAll(['id', 'subject', 'grade', 'topic', 'lessonId', 'difficulty', 'question', 'options', 'correctIndex', 'points'])
+          && data.keys().hasOnly(['id', 'subject', 'grade', 'topic', 'lessonId', 'lessonName', 'difficulty', 'isAdvanced', 'question', 'options', 'correctIndex', 'explanation', 'points', 'createdAt', 'updatedAt'])
+          && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+          && data.subject is string && (data.subject in ['tin-hoc', 'cong-nghe'])
+          && data.grade is int && (data.grade in [3, 4, 5])
+          && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 200
+          && data.lessonId is string && data.lessonId.size() >= 1 && data.lessonId.size() <= 64
+          && isOptionalBoundedString(data, 'lessonName', 200)
+          && data.difficulty is string && (data.difficulty in ['Dễ', 'Trung bình', 'Khó'])
+          && (!('isAdvanced' in data) || (data.isAdvanced is bool))
+          && data.question is string && data.question.size() >= 1 && data.question.size() <= 1000
+          && isValidOptionsList(data.options)
+          && data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex < data.options.size()
+          && isOptionalBoundedString(data, 'explanation', 1000)
+          && data.points is number && data.points >= 10 && data.points <= 1000
+          && isOptionalBoundedString(data, 'createdAt', 64)
+          && isOptionalBoundedString(data, 'updatedAt', 64);
+      }
+
+      allow read: if true;
+      allow create: if isValidId(questionId)
+        && isValidRoboQuestion(incoming())
+        && incoming().id == questionId;
+      allow update: if isValidId(questionId)
+        && isValidRoboQuestion(incoming())
+        && incoming().id == resource.data.id
+        && (!('createdAt' in resource.data) || !('createdAt' in incoming()) || incoming().createdAt == resource.data.createdAt);
+      allow delete: if isValidId(questionId);
+    }
+
+    // 3D Roblox stage attempts & leaderboard history (immutable after create)
+    match /robo_attempts/{attemptId} {
+      function isValidRoboAttempt(data) {
+        return data.keys().hasAll(['id', 'studentId', 'studentName', 'classCode', 'subject', 'stageId', 'stageName', 'grade', 'score', 'stars', 'totalQuestions', 'correctCount', 'completed', 'createdAt'])
+          && data.keys().hasOnly(['id', 'studentId', 'studentName', 'classCode', 'subject', 'stageId', 'lessonId', 'mode', 'stageName', 'grade', 'score', 'coinsEarned', 'xpEarned', 'stars', 'monstersDefeated', 'totalQuestions', 'correctCount', 'durationSeconds', 'completed', 'answers', 'createdAt'])
+          && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+          && data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128
+          && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100
+          && data.classCode is string && data.classCode.size() <= 32
+          && data.subject is string && (data.subject in ['tin-hoc', 'cong-nghe'])
+          && data.stageId is string && data.stageId.size() >= 1 && data.stageId.size() <= 128
+          && isOptionalBoundedString(data, 'lessonId', 64)
+          && (!('mode' in data) || (data.mode is string && (data.mode in ['lesson', 'advanced'])))
+          && data.stageName is string && data.stageName.size() >= 1 && data.stageName.size() <= 200
+          && data.grade is int && (data.grade in [3, 4, 5])
+          && data.score is number && data.score >= 0 && data.score <= 50000
+          && isOptionalBoundedNumber(data, 'coinsEarned', 0, 50000)
+          && isOptionalBoundedNumber(data, 'xpEarned', 0, 50000)
+          && data.stars is number && data.stars >= 0 && data.stars <= 3
+          && isOptionalBoundedNumber(data, 'monstersDefeated', 0, 100)
+          && data.totalQuestions is number && data.totalQuestions >= 0 && data.totalQuestions <= 200
+          && data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 200 && data.correctCount <= data.totalQuestions
+          && isOptionalBoundedNumber(data, 'durationSeconds', 0, 86400)
+          && data.completed is bool
+          && (!('answers' in data) || (data.answers is list && data.answers.size() <= 100))
+          && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64;
+      }
+
+      allow read: if true;
+      allow create: if isValidId(attemptId)
+        && isValidRoboAttempt(incoming())
+        && incoming().id == attemptId;
+      allow update: if false;
+      allow delete: if isValidId(attemptId);
+    }
+  }
+}
