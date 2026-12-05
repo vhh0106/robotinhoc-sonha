@@ -21,6 +21,7 @@ import {
   Wifi,
   Database,
   RotateCcw,
+  Swords,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -33,10 +34,12 @@ import {
   Legend,
 } from 'recharts';
 import AvatarBadge from './AvatarBadge';
+import BossRaidTeacher from './BossRaidTeacher';
 import {
   awardBonusPointsRealtime,
   bulkCreateStudentsInFirestore,
   computeAnalytics,
+  computeClassLeaderboard,
   computeLeaderboard,
   createStudentInFirestore,
   deleteQuestionRealtime,
@@ -61,13 +64,14 @@ export default function TeacherDashboard({
   teachers = [],
   questions = [],
   attempts = [],
+  raids = [],
   topics = [],
   topicsBySubject = {},
   lessons = [],
   lastSyncAt,
   onLogout,
 }) {
-  const [tab, setTab] = useState('overview'); // overview | students | questions | reports | leaderboard
+  const [tab, setTab] = useState('overview'); // overview | students | questions | reports | leaderboard | raid
   const [toast, setToast] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -85,6 +89,7 @@ export default function TeacherDashboard({
   const [qSearch, setQSearch] = useState('');
 
   const [lbClassFilter, setLbClassFilter] = useState('all');
+  const [lbMode, setLbMode] = useState('individual'); // individual | classes
   const [repClassFilter, setRepClassFilter] = useState('all');
 
   // Modals
@@ -115,6 +120,16 @@ export default function TeacherDashboard({
   const leaderboard = useMemo(
     () => computeLeaderboard(students, attempts, { className: lbClassFilter, subject: subjectScope }),
     [students, attempts, lbClassFilter, subjectScope]
+  );
+
+  const classLeaderboard = useMemo(
+    () => computeClassLeaderboard(students, attempts, subjectScope),
+    [students, attempts, subjectScope]
+  );
+
+  const activeRaidsCount = useMemo(
+    () => raids.filter((r) => r.status === 'waiting' || r.status === 'active').length,
+    [raids]
   );
 
   const scopedAttempts = useMemo(
@@ -347,10 +362,11 @@ export default function TeacherDashboard({
 
   const navItems = [
     { id: 'overview', label: 'Thống kê tổng quan', icon: BarChart3 },
+    { id: 'raid', label: `Đấu Trùm Cả Lớp${activeRaidsCount ? ` (${activeRaidsCount})` : ''}`, icon: Swords },
     { id: 'students', label: `Quản lý Học sinh (${students.length})`, icon: Users },
     { id: 'questions', label: `Ngân hàng SGK (${questions.length})`, icon: BookOpen },
     { id: 'reports', label: 'Báo cáo & Xuất Excel', icon: FileSpreadsheet },
-    { id: 'leaderboard', label: 'Bảng Xếp Hạng', icon: Trophy },
+    { id: 'leaderboard', label: 'Bảng Xếp Hạng & Thi đua Lớp', icon: Trophy },
   ];
 
   return (
@@ -1174,19 +1190,52 @@ export default function TeacherDashboard({
           </div>
         )}
 
+        {/* ==================== TAB: CLASSROOM BOSS RAID ==================== */}
+        {tab === 'raid' && (
+          <BossRaidTeacher
+            user={user}
+            raids={raids}
+            questions={questions}
+            classList={classList}
+            onToast={showToast}
+          />
+        )}
+
         {/* ==================== TAB 5: LEADERBOARD ==================== */}
         {tab === 'leaderboard' && (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-2xl font-black text-slate-900 flex items-center gap-2">
-                  <Trophy className="w-7 h-7 text-amber-500" /> Bảng Xếp Hạng Realtime — {user.school}
+                  <Trophy className="w-7 h-7 text-amber-500" />{' '}
+                  {lbMode === 'classes'
+                    ? `Thi Đua Giữa Các Lớp Realtime — ${user.school}`
+                    : `Bảng Xếp Hạng Realtime — ${user.school}`}
                 </h1>
                 <p className="text-sm text-slate-500 font-semibold">
                   Cập nhật tức thì từng giây khi học sinh vượt ải hoặc nhận điểm thưởng khen ngợi!
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
+                <div className="flex items-center bg-white border border-slate-300 rounded-xl p-1">
+                  <button
+                    onClick={() => setLbMode('individual')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                      lbMode === 'individual' ? 'bg-slate-900 text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    👤 Xếp hạng Cá nhân
+                  </button>
+                  <button
+                    onClick={() => setLbMode('classes')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                      lbMode === 'classes' ? 'bg-slate-900 text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    🏫 Thi đua Giữa Các Lớp ({classLeaderboard.length})
+                  </button>
+                </div>
+
                 <select
                   value={subjectScope}
                   onChange={(e) => setSubjectScope(e.target.value)}
@@ -1196,21 +1245,100 @@ export default function TeacherDashboard({
                   <option value="tin-hoc">💻 Môn Tin học</option>
                   <option value="cong-nghe">🔧 Môn Công nghệ</option>
                 </select>
-                <select
-                  value={lbClassFilter}
-                  onChange={(e) => setLbClassFilter(e.target.value)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-bold bg-white"
-                >
-                  <option value="all">Toàn trường (Top 50)</option>
-                  {classList.map((c) => (
-                    <option key={c} value={c}>
-                      Lớp {c}
-                    </option>
-                  ))}
-                </select>
+                {lbMode === 'individual' && (
+                  <select
+                    value={lbClassFilter}
+                    onChange={(e) => setLbClassFilter(e.target.value)}
+                    className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-bold bg-white"
+                  >
+                    <option value="all">Toàn trường (Top 50)</option>
+                    {classList.map((c) => (
+                      <option key={c} value={c}>
+                        Lớp {c}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
 
+            {lbMode === 'classes' ? (
+              <div className="space-y-5">
+                {classLeaderboard.length >= 3 && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+                    {[classLeaderboard[1], classLeaderboard[0], classLeaderboard[2]].map((cls, i) => {
+                      const rank = i === 1 ? 1 : i === 0 ? 2 : 3;
+                      const styles =
+                        rank === 1
+                          ? 'bg-gradient-to-b from-amber-50 to-yellow-100 border-amber-400 md:-mt-4 ring-2 ring-amber-300'
+                          : rank === 2
+                          ? 'bg-gradient-to-b from-slate-50 to-slate-200 border-slate-300'
+                          : 'bg-gradient-to-b from-orange-50 to-amber-100 border-orange-300';
+                      return (
+                        <div
+                          key={cls.className}
+                          className={`rounded-3xl p-5 border-2 text-center shadow-md space-y-2 ${styles}`}
+                        >
+                          <div className="text-3xl">{rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉'}</div>
+                          <div className="font-black text-2xl text-slate-900">🏫 Lớp {cls.className}</div>
+                          <div className="text-2xl font-black text-indigo-700">{cls.totalScore} điểm</div>
+                          <div className="text-xs font-bold text-slate-600">
+                            {cls.totalStars} ⭐ • {cls.participatingCount}/{cls.studentCount} HS tham gia • TB chính xác {cls.avgAccuracy}%
+                          </div>
+                          {cls.mvp && (
+                            <div className="text-xs font-extrabold text-emerald-700">
+                              👑 MVP: {cls.mvp.fullName} ({cls.mvp.totalScore}đ)
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500 font-extrabold">
+                        <tr>
+                          <th className="py-3.5 px-4">Hạng</th>
+                          <th className="py-3.5 px-4">Lớp</th>
+                          <th className="py-3.5 px-3">Tham gia / Sĩ số</th>
+                          <th className="py-3.5 px-3">TB Chính xác</th>
+                          <th className="py-3.5 px-3">Tổng Sao</th>
+                          <th className="py-3.5 px-3">Tổng Quái diệt</th>
+                          <th className="py-3.5 px-3">Tổng Điểm Lớp</th>
+                          <th className="py-3.5 px-4">Học sinh Dẫn đầu (MVP)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {classLeaderboard.map((cls, idx) => (
+                          <tr key={cls.className} className="hover:bg-slate-50">
+                            <td className="py-3 px-4 font-black text-base text-slate-700">#{idx + 1}</td>
+                            <td className="py-3 px-4 font-black text-indigo-700 text-base">
+                              🏫 Lớp {cls.className}
+                            </td>
+                            <td className="py-3 px-3 font-bold">
+                              {cls.participatingCount} / {cls.studentCount} HS
+                            </td>
+                            <td className="py-3 px-3 font-bold text-emerald-700">{cls.avgAccuracy}%</td>
+                            <td className="py-3 px-3 font-bold text-amber-600">{cls.totalStars} ⭐</td>
+                            <td className="py-3 px-3">{cls.totalMonsters} 👾</td>
+                            <td className="py-3 px-3 font-black text-indigo-700 text-base">
+                              {cls.totalScore}
+                            </td>
+                            <td className="py-3 px-4 text-xs font-bold text-slate-700">
+                              {cls.mvp ? `👑 ${cls.mvp.fullName} (${cls.mvp.totalScore}đ)` : '-'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
             {leaderboard.length >= 3 && (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
                 {[leaderboard[1], leaderboard[0], leaderboard[2]].map((stu, i) => {
@@ -1296,6 +1424,8 @@ export default function TeacherDashboard({
                 </table>
               </div>
             </div>
+              </>
+            )}
           </div>
         )}
       </main>

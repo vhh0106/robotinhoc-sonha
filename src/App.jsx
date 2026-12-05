@@ -16,6 +16,7 @@ import {
   subscribeClasses,
   subscribeProfiles,
   subscribeQuestions,
+  subscribeRaids,
   subscribeStudents,
   subscribeTeachers,
 } from './firebase/realtimeService';
@@ -31,6 +32,7 @@ export default function App() {
   const [profilesMap, setProfilesMap] = useState({});
   const [questions, setQuestions] = useState([]);
   const [attempts, setAttempts] = useState([]);
+  const [raids, setRaids] = useState([]);
   const [booting, setBooting] = useState(true);
   const [syncError, setSyncError] = useState('');
   const [lastSyncAt, setLastSyncAt] = useState(null);
@@ -80,6 +82,11 @@ export default function App() {
       setLastSyncAt(new Date());
     }, (err) => console.warn('robo_attempts listener warning:', err?.message));
 
+    const unsubRaids = subscribeRaids((list) => {
+      setRaids(list);
+      setLastSyncAt(new Date());
+    }, (err) => console.warn('robo_raids listener warning:', err?.message));
+
     // Seed the 282 SGK questions into Firestore once if robo_questions is empty
     seedCurriculumQuestionsIfEmpty().catch((err) => {
       console.warn('Seed questions note:', err?.message);
@@ -92,6 +99,7 @@ export default function App() {
       unsubProfiles();
       unsubQuestions();
       unsubAttempts();
+      unsubRaids();
     };
   }, []);
 
@@ -160,6 +168,7 @@ export default function App() {
         teachers={teachers}
         questions={questions}
         attempts={attempts}
+        raids={raids}
         subjects={SUBJECTS}
         topics={TOPICS}
         topicsBySubject={TOPICS_BY_SUBJECT}
@@ -177,6 +186,7 @@ export default function App() {
       students={students}
       questions={questions}
       attempts={attempts}
+      raids={raids}
       subjects={SUBJECTS}
       stages={STAGES}
       lastSyncAt={lastSyncAt}

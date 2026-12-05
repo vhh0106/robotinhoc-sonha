@@ -27,8 +27,11 @@ export default function AvatarPreview3D({
     const scene = new THREE.Scene();
 
     const camera = new THREE.PerspectiveCamera(42, width / h, 0.1, 100);
-    camera.position.set(0, 2.75, 6.25);
-    camera.lookAt(0, 1.7, 0);
+    const hasExtraGear =
+      (avatar?.pet && avatar.pet !== 'none') ||
+      (avatar?.backItem && avatar.backItem !== 'none');
+    camera.position.set(0, 2.75, hasExtraGear ? 6.95 : 6.25);
+    camera.lookAt(0, 1.75, 0);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setSize(width, h);
@@ -152,6 +155,8 @@ export default function AvatarPreview3D({
     avatar?.face,
     avatar?.hat,
     avatar?.weapon,
+    avatar?.backItem,
+    avatar?.pet,
     height,
     interactive,
   ]);

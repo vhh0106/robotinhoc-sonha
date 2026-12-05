@@ -26,6 +26,9 @@ import {
   spawnRobloxBurst,
 } from '../three/robloxModels';
 import { sound } from '../utils/sound';
+import { speech } from '../utils/speech';
+import { getPetById } from '../data/shopCatalog';
+import { consumePowerUpRealtime } from '../firebase/realtimeService';
 
 // Shuffle helper
 function shuffle(arr) {
@@ -151,6 +154,135 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
   const [savingResult, setSavingResult] = useState(false);
   const [floatingNotice, setFloatingNotice] = useState(null);
 
+  // Voice TTS (Vietnamese) + Power-Ups + Pet Perks
+  const equippedPet = useMemo(() => getPetById(user?.avatar?.pet), [user?.avatar?.pet]);
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [freeHintsLeft, setFreeHintsLeft] = useState(() => equippedPet?.freeHint || 0);
+  const [freeShieldsLeft, setFreeShieldsLeft] = useState(() => equippedPet?.freeShield || 0);
+  const [eliminatedOptions, setEliminatedOptions] = useState([]);
+  const [shieldActive, setShieldActive] = useState(false);
+  const [doubleScoreActive, setDoubleScoreActive] = useState(false);
+  const [powerBusy, setPowerBusy] = useState(false);
+
+  // Stop speech cleanly on unmount
+  useEffect(() => {
+    return () => speech.stop();
+  }, []);
+
+  // Auto-read question aloud when enabled (helpful for Grade 3)
+  useEffect(() => {
+    if (activeBattleIdx !== null && currentQuestion && autoSpeak && !stageVictory && !gameOver) {
+      setIsSpeaking(true);
+      speech.speakQuestion(currentQuestion, () => setIsSpeaking(false));
+    }
+  }, [activeBattleIdx, currentQuestion?.id, autoSpeak, stageVictory, gameOver]);
+
+  const handleReadAloud = () => {
+    if (!currentQuestion) return;
+    if (isSpeaking) {
+      speech.stop();
+      setIsSpeaking(false);
+      return;
+    }
+    setIsSpeaking(true);
+    const ok = speech.speakQuestion(currentQuestion, () => setIsSpeaking(false));
+    if (!ok) {
+      setIsSpeaking(false);
+      showNotice('Trình duyệt hiện tại chưa hỗ trợ giọng đọc tự động.');
+    }
+  };
+
+  const consumables = user?.inventory?.consumables || {};
+
+  const handleUseHint5050 = async () => {
+    if (powerBusy || !currentQuestion || selectedOpt !== null || eliminatedOptions.length > 0) return;
+    const bagQty = Number(consumables.hint5050) || 0;
+    if (freeHintsLeft <= 0 && bagQty <= 0) {
+      showNotice('Hết Bóng đèn 50/50! Hãy ghé Cửa hàng 3D để mua thêm nhé.');
+      return;
+    }
+    setPowerBusy(true);
+    try {
+      if (freeHintsLeft > 0) {
+        setFreeHintsLeft((n) => n - 1);
+      } else {
+        const ok = await consumePowerUpRealtime(user, 'hint5050');
+        if (!ok) return;
+      }
+      const wrongIndices = currentQuestion.options
+        .map((_, idx) => idx)
+        .filter((idx) => idx !== currentQuestion.correctIndex);
+      const removed = shuffle(wrongIndices).slice(0, 2);
+      setEliminatedOptions(removed);
+      sound.coin();
+      showNotice('💡 Bóng đèn 50/50 đã loại bỏ 2 đáp án sai!');
+    } finally {
+      setPowerBusy(false);
+    }
+  };
+
+  const handleUseShield = async () => {
+    if (powerBusy || shieldActive || selectedOpt !== null) return;
+    const bagQty = Number(consumables.shield) || 0;
+    if (freeShieldsLeft <= 0 && bagQty <= 0) {
+      showNotice('Hết Khiên Bảo Vệ! Hãy ghé Cửa hàng 3D để mua thêm nhé.');
+      return;
+    }
+    setPowerBusy(true);
+    try {
+      if (freeShieldsLeft > 0) {
+        setFreeShieldsLeft((n) => n - 1);
+      } else {
+        const ok = await consumePowerUpRealtime(user, 'shield');
+        if (!ok) return;
+      }
+      setShieldActive(true);
+      sound.coin();
+      showNotice('🛡️ Đã bật Khiên Bảo Vệ! Chặn 1 đòn phản công của Quái!');
+    } finally {
+      setPowerBusy(false);
+    }
+  };
+
+  const handleUseHeal = async () => {
+    if (powerBusy || hearts >= 5) return;
+    const bagQty = Number(consumables.heal) || 0;
+    if (bagQty <= 0) {
+      showNotice('Hết Thuốc Hồi Tim! Hãy ghé Cửa hàng 3D để mua thêm nhé.');
+      return;
+    }
+    setPowerBusy(true);
+    try {
+      const ok = await consumePowerUpRealtime(user, 'heal');
+      if (!ok) return;
+      setHearts((h) => Math.min(5, h + 2));
+      sound.victory();
+      showNotice('❤️ Đã hồi thêm +2 tim!');
+    } finally {
+      setPowerBusy(false);
+    }
+  };
+
+  const handleUseDoubleScore = async () => {
+    if (powerBusy || doubleScoreActive) return;
+    const bagQty = Number(consumables.doubleScore) || 0;
+    if (bagQty <= 0) {
+      showNotice('Hết Ngôi Sao x2 Điểm! Hãy ghé Cửa hàng 3D để mua thêm nhé.');
+      return;
+    }
+    setPowerBusy(true);
+    try {
+      const ok = await consumePowerUpRealtime(user, 'doubleScore');
+      if (!ok) return;
+      setDoubleScoreActive(true);
+      sound.victory();
+      showNotice('⚡ Kích hoạt x2 ĐIỂM THƯỞNG cho cả trận đấu!');
+    } finally {
+      setPowerBusy(false);
+    }
+  };
+
   // Refs synced into the Three.js loop
   const keysRef = useRef({});
   const touchMoveRef = useRef({ x: 0, z: 0 });
@@ -189,6 +321,7 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
     setActiveBattleIdx(idx);
     setSelectedOpt(null);
     setFeedback(null);
+    setEliminatedOptions([]);
     setCurrentQuestion(nextQuestion());
   };
 
@@ -804,6 +937,8 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
   // Handle Answer Selection in Monster Battle
   const handleSelectAnswer = (optIdx) => {
     if (selectedOpt !== null || !currentQuestion || activeBattleIdx === null) return;
+    speech.stop();
+    setIsSpeaking(false);
     setSelectedOpt(optIdx);
 
     const isCorrect = optIdx === currentQuestion.correctIndex;
@@ -823,7 +958,8 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
       const damagePerHit = Math.ceil(monster.hp / (monster.questionsCount || 1));
       const newHp = Math.max(0, monster.currentHp - damagePerHit);
       const killed = newHp <= 0;
-      const pts = (currentQuestion.points || 100) + (nextCombo - 1) * 20;
+      const rawPts = (currentQuestion.points || 100) + (nextCombo - 1) * 20;
+      const pts = doubleScoreActive ? rawPts * 2 : rawPts;
 
       sound.attack();
       setTimeout(() => (killed ? sound.monsterDefeat() : sound.correct()), 120);
@@ -859,29 +995,45 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
       }
     } else {
       setCombo(0);
-      sound.wrong();
-      sceneHooksRef.current?.triggerMonsterCounter(activeBattleIdx);
-      const nextHearts = Math.max(0, hearts - 1);
-      setHearts(nextHearts);
+      if (shieldActive) {
+        setShieldActive(false);
+        sound.coin();
+        setFeedback({
+          correct: false,
+          killed: false,
+          shieldBlocked: true,
+          explanation: currentQuestion.explanation,
+          correctOption: currentQuestion.options[currentQuestion.correctIndex],
+        });
+      } else {
+        sound.wrong();
+        sceneHooksRef.current?.triggerMonsterCounter(activeBattleIdx);
+        const nextHearts = Math.max(0, hearts - 1);
+        setHearts(nextHearts);
 
-      setFeedback({
-        correct: false,
-        killed: false,
-        explanation: currentQuestion.explanation,
-        correctOption: currentQuestion.options[currentQuestion.correctIndex],
-      });
+        setFeedback({
+          correct: false,
+          killed: false,
+          shieldBlocked: false,
+          explanation: currentQuestion.explanation,
+          correctOption: currentQuestion.options[currentQuestion.correctIndex],
+        });
 
-      if (nextHearts <= 0) {
-        setTimeout(() => {
-          setActiveBattleIdx(null);
-          setGameOver(true);
-        }, 2000);
+        if (nextHearts <= 0) {
+          setTimeout(() => {
+            setActiveBattleIdx(null);
+            setGameOver(true);
+          }, 2000);
+        }
       }
     }
   };
 
   const handleContinueAfterFeedback = () => {
     if (!feedback) return;
+    speech.stop();
+    setIsSpeaking(false);
+    setEliminatedOptions([]);
     if (feedback.killed) {
       setActiveBattleIdx(null);
       setFeedback(null);
@@ -944,7 +1096,10 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
       <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         <div className="flex items-center gap-2 pointer-events-auto">
           <button
-            onClick={onExit}
+            onClick={() => {
+              speech.stop();
+              onExit();
+            }}
             className="blox-btn px-3.5 py-2 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-white/20 text-white font-bold text-sm flex items-center gap-1.5 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" /> Thoát ải
@@ -956,6 +1111,21 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
             </div>
             <div className="text-sm font-extrabold flex items-center gap-2 mt-0.5">
               <span>Quái đã diệt: {defeatedCount}/{monstersState.length}</span>
+              {equippedPet && (
+                <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-black">
+                  {equippedPet.emoji} {equippedPet.name}
+                </span>
+              )}
+              {doubleScoreActive && (
+                <span className="px-2 py-0.5 rounded-md bg-yellow-400 text-slate-950 text-[11px] font-black">
+                  ⚡ x2 ĐIỂM
+                </span>
+              )}
+              {shieldActive && (
+                <span className="px-2 py-0.5 rounded-md bg-sky-400 text-slate-950 text-[11px] font-black">
+                  🛡️ KHIÊN BẬT
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -1143,8 +1313,93 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
                   {currentQuestion.lessonName ? ` • ${currentQuestion.lessonName}` : ''} • Độ khó:{' '}
                   <strong className="text-amber-300">{currentQuestion.difficulty}</strong>
                 </span>
-                <span className="text-emerald-400 font-extrabold">+{currentQuestion.points} điểm thưởng</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleReadAloud}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1 transition cursor-pointer border ${
+                      isSpeaking
+                        ? 'bg-emerald-500 text-slate-950 border-emerald-300 animate-pulse'
+                        : 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border-sky-400/40'
+                    }`}
+                    title="Đọc to câu hỏi và 4 đáp án bằng giọng tiếng Việt"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    {isSpeaking ? 'Đang đọc...' : 'Đọc câu hỏi'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !autoSpeak;
+                      setAutoSpeak(next);
+                      if (!next) {
+                        speech.stop();
+                        setIsSpeaking(false);
+                      }
+                    }}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer border ${
+                      autoSpeak
+                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                        : 'bg-slate-800 text-slate-300 border-white/10 hover:bg-slate-700'
+                    }`}
+                    title="Tự động đọc câu hỏi mới (hỗ trợ học sinh lớp 3)"
+                  >
+                    {autoSpeak ? '🔊 Tự đọc: BẬT' : '🔇 Tự đọc'}
+                  </button>
+                  <span className="text-emerald-400 font-extrabold">
+                    +{doubleScoreActive ? (currentQuestion.points || 100) * 2 : currentQuestion.points}đ
+                  </span>
+                </div>
               </div>
+
+              {/* Battle Power-Ups Bar */}
+              {selectedOpt === null && (
+                <div className="flex flex-wrap items-center gap-2 bg-slate-950/60 p-2 rounded-2xl border border-white/10">
+                  <span className="text-[11px] font-extrabold text-slate-400 px-1.5">
+                    ⚡ Vật phẩm:
+                  </span>
+                  <button
+                    type="button"
+                    disabled={powerBusy || eliminatedOptions.length > 0 || (freeHintsLeft <= 0 && (consumables.hint5050 || 0) <= 0)}
+                    onClick={handleUseHint5050}
+                    className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-200 text-xs font-extrabold cursor-pointer disabled:opacity-40"
+                  >
+                    💡 50/50 ({freeHintsLeft > 0 ? `Pet +${freeHintsLeft}` : consumables.hint5050 || 0})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={powerBusy || shieldActive || (freeShieldsLeft <= 0 && (consumables.shield || 0) <= 0)}
+                    onClick={handleUseShield}
+                    className={`px-2.5 py-1.5 rounded-xl border text-xs font-extrabold cursor-pointer disabled:opacity-40 ${
+                      shieldActive
+                        ? 'bg-sky-400 text-slate-950 border-sky-200'
+                        : 'bg-sky-500/20 hover:bg-sky-500/35 border-sky-400/40 text-sky-200'
+                    }`}
+                  >
+                    🛡️ {shieldActive ? 'Khiên đang bật' : `Khiên (${freeShieldsLeft > 0 ? `Pet +${freeShieldsLeft}` : consumables.shield || 0})`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={powerBusy || hearts >= 5 || (consumables.heal || 0) <= 0}
+                    onClick={handleUseHeal}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 text-xs font-extrabold cursor-pointer disabled:opacity-40"
+                  >
+                    ❤️ Hồi tim ({consumables.heal || 0})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={powerBusy || doubleScoreActive || (consumables.doubleScore || 0) <= 0}
+                    onClick={handleUseDoubleScore}
+                    className={`px-2.5 py-1.5 rounded-xl border text-xs font-extrabold cursor-pointer disabled:opacity-40 ${
+                      doubleScoreActive
+                        ? 'bg-yellow-400 text-slate-950 border-yellow-200'
+                        : 'bg-purple-500/20 hover:bg-purple-500/35 border-purple-400/40 text-purple-200'
+                    }`}
+                  >
+                    ⚡ {doubleScoreActive ? 'x2 Đang bật' : `x2 Điểm (${consumables.doubleScore || 0})`}
+                  </button>
+                </div>
+              )}
 
               <div className="p-4 rounded-2xl bg-slate-800/90 border border-white/10 text-white text-base md:text-lg font-extrabold leading-relaxed">
                 {currentQuestion.question}
@@ -1154,10 +1409,12 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {currentQuestion.options.map((opt, i) => {
                   const letters = ['A', 'B', 'C', 'D'];
+                  const isEliminated = eliminatedOptions.includes(i);
                   const isChosen = selectedOpt === i;
                   const isCorrectOpt = i === currentQuestion.correctIndex;
-                  let btnClass =
-                    'bg-slate-800 hover:bg-sky-600/30 border-slate-600 hover:border-sky-400 text-slate-100';
+                  let btnClass = isEliminated
+                    ? 'bg-slate-900/40 border-slate-800 text-slate-600 line-through opacity-35'
+                    : 'bg-slate-800 hover:bg-sky-600/30 border-slate-600 hover:border-sky-400 text-slate-100';
                   if (selectedOpt !== null) {
                     if (isCorrectOpt) {
                       btnClass = 'bg-emerald-500/25 border-emerald-400 text-emerald-200 ring-2 ring-emerald-400';
@@ -1171,7 +1428,7 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
                   return (
                     <button
                       key={i}
-                      disabled={selectedOpt !== null}
+                      disabled={selectedOpt !== null || isEliminated}
                       onClick={() => handleSelectAnswer(i)}
                       className={`p-3.5 rounded-2xl border-2 text-left flex items-start gap-3 transition cursor-pointer disabled:cursor-default ${btnClass}`}
                     >
@@ -1207,7 +1464,11 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
                       ) : (
                         <>
                           <XCircle className="w-5 h-5 text-rose-400" />
-                          <span className="text-rose-300">Chưa chính xác! Quái vật phản công (-1 ❤️)</span>
+                          <span className="text-rose-300">
+                            {feedback.shieldBlocked
+                              ? '🛡️ Khiên Bảo Vệ đã đỡ đòn! Em không bị mất tim ❤️!'
+                              : 'Chưa chính xác! Quái vật phản công (-1 ❤️)'}
+                          </span>
                         </>
                       )}
                     </div>

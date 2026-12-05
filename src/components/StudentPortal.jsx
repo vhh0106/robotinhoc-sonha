@@ -18,12 +18,23 @@ import {
   Wrench,
   ChevronRight,
   Wifi,
+  ShoppingBag,
+  Gift,
+  Users,
 } from 'lucide-react';
 import AvatarPreview3D from './AvatarPreview3D';
 import AvatarBadge from './AvatarBadge';
 import AvatarCreator from './AvatarCreator';
 import RobloxGame3D from './RobloxGame3D';
+import BossRaidStudent from './BossRaidStudent';
 import {
+  QuestsAndBadgesPanel,
+  ShopPanel,
+  getClaimableQuestsCount,
+} from './ShopAndQuestsPanel';
+import { getPetById } from '../data/shopCatalog';
+import {
+  computeClassLeaderboard,
   computeLeaderboard,
   saveAttemptRealtime,
   saveStudentAvatarRealtime,
@@ -35,6 +46,7 @@ export default function StudentPortal({
   students = [],
   questions = [],
   attempts = [],
+  raids = [],
   subjects = [],
   stages = [],
   lastSyncAt,
@@ -48,6 +60,7 @@ export default function StudentPortal({
   const [selectedStage, setSelectedStage] = useState(null);
   const [lbSubjectFilter, setLbSubjectFilter] = useState('all');
   const [lbScope, setLbScope] = useState('class'); // class | all
+  const [lbMode, setLbMode] = useState('individual'); // individual | classes
 
   const myAttempts = useMemo(
     () => attempts.filter((a) => a.studentId === user?.id),
@@ -62,6 +75,24 @@ export default function StudentPortal({
       }),
     [students, attempts, lbScope, user?.classCode, lbSubjectFilter]
   );
+
+  const classLeaderboard = useMemo(
+    () => computeClassLeaderboard(students, attempts, lbSubjectFilter),
+    [students, attempts, lbSubjectFilter]
+  );
+
+  const openRaidsCount = useMemo(
+    () =>
+      raids.filter(
+        (r) =>
+          (r.status === 'waiting' || r.status === 'active') &&
+          (r.classFilter === 'all' || r.classFilter === user?.classCode)
+      ).length,
+    [raids, user?.classCode]
+  );
+
+  const claimableQuests = useMemo(() => getClaimableQuestsCount(user), [user]);
+  const equippedPet = useMemo(() => getPetById(user?.avatar?.pet), [user?.avatar?.pet]);
 
   const handleSaveAvatar = async (avatar) => {
     await saveStudentAvatarRealtime(user, avatar);
@@ -192,6 +223,28 @@ export default function StudentPortal({
             </div>
 
             <div className="flex items-center gap-2">
+              {openRaidsCount > 0 && (
+                <button
+                  onClick={() => {
+                    sound.click();
+                    setSelectedSubject((s) => s || 'tin-hoc');
+                    setView('raid');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 text-white font-black text-sm flex items-center gap-1.5 cursor-pointer animate-pulse shadow-lg"
+                >
+                  <Swords className="w-4 h-4" /> Đấu Trùm Lớp ({openRaidsCount})
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  sound.click();
+                  setSelectedSubject((s) => s || 'tin-hoc');
+                  setView('shop');
+                }}
+                className="px-3.5 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30 font-bold text-sm flex items-center gap-1.5 cursor-pointer"
+              >
+                <ShoppingBag className="w-4 h-4" /> Cửa hàng & Pet
+              </button>
               <button
                 onClick={() => {
                   sound.click();
@@ -385,6 +438,9 @@ export default function StudentPortal({
 
             {[
               { id: 'lobby', label: 'Bản đồ Ải', icon: Swords },
+              { id: 'shop', label: 'Cửa hàng & Pet', icon: ShoppingBag },
+              { id: 'quests', label: 'Nhiệm vụ', icon: Gift, badge: claimableQuests },
+              { id: 'raid', label: 'Đấu Trùm Lớp', icon: Flame, badge: openRaidsCount, pulse: openRaidsCount > 0 },
               { id: 'leaderboard', label: 'Bảng Xếp Hạng', icon: Trophy },
               { id: 'history', label: 'Lịch sử', icon: Clock },
             ].map((tab) => {
@@ -396,13 +452,20 @@ export default function StudentPortal({
                     sound.click();
                     setView(tab.id);
                   }}
-                  className={`px-3.5 py-2 rounded-xl font-bold text-sm flex items-center gap-1.5 transition cursor-pointer ${
+                  className={`relative px-3 py-2 rounded-xl font-bold text-xs md:text-sm flex items-center gap-1.5 transition cursor-pointer ${
                     view === tab.id
                       ? 'bg-sky-500 text-slate-950 shadow-lg'
+                      : tab.pulse
+                      ? 'bg-gradient-to-r from-rose-600 to-orange-500 text-white animate-pulse'
                       : 'bg-slate-800/80 text-slate-200 hover:bg-slate-700'
                   }`}
                 >
                   <Icon className="w-4 h-4" /> {tab.label}
+                  {tab.badge > 0 && (
+                    <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-yellow-400 text-slate-950 text-[10px] font-black">
+                      {tab.badge}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -434,13 +497,16 @@ export default function StudentPortal({
             {/* Left: Live 3D Avatar Profile Card */}
             <div className="lg:col-span-4 lg:sticky lg:top-20 bg-slate-900/85 border-2 border-sky-400/30 rounded-3xl p-5 flex flex-col justify-between blox-card">
               <div>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <span className="px-3 py-1 rounded-full bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs font-extrabold">
                     Cấp độ {stats.level}
                   </span>
+                  <span className="px-2.5 py-1 rounded-full bg-orange-500/25 border border-orange-400/50 text-orange-300 text-xs font-extrabold">
+                    🔥 {user.engagement?.streakCount || 0} ngày
+                  </span>
                   {myRank > 0 && (
-                    <span className="px-3 py-1 rounded-full bg-yellow-400/20 border border-yellow-400/40 text-yellow-300 text-xs font-extrabold">
-                      Hạng #{myRank} toàn trường
+                    <span className="px-2.5 py-1 rounded-full bg-yellow-400/20 border border-yellow-400/40 text-yellow-300 text-xs font-extrabold">
+                      Hạng #{myRank}
                     </span>
                   )}
                 </div>
@@ -448,6 +514,13 @@ export default function StudentPortal({
                 <h2 className="text-2xl font-black text-center text-yellow-300 mt-3">
                   {user.avatar?.nickname || user.fullName}
                 </h2>
+                {equippedPet && (
+                  <div className="text-center mt-1">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-black">
+                      {equippedPet.emoji} {equippedPet.name} • {equippedPet.perk}
+                    </span>
+                  </div>
+                )}
 
                 <AvatarPreview3D avatar={user.avatar} height={245} action="idle" />
 
@@ -690,32 +763,65 @@ export default function StudentPortal({
           </div>
         )}
 
+        {/* SHOP & PETS 3D */}
+        {view === 'shop' && <ShopPanel user={user} />}
+
+        {/* DAILY QUESTS, STREAK & BADGES */}
+        {view === 'quests' && <QuestsAndBadgesPanel user={user} />}
+
+        {/* LIVE CLASSROOM BOSS RAID */}
+        {view === 'raid' && <BossRaidStudent user={user} raids={raids} questions={questions} />}
+
         {/* LEADERBOARD */}
         {view === 'leaderboard' && (
           <div className="bg-slate-900/90 border-2 border-yellow-400/30 rounded-3xl p-6 blox-card space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-2xl font-black text-yellow-300 flex items-center gap-2">
-                <Trophy className="w-7 h-7" /> Bảng Vàng Realtime ({lbScope === 'class' ? `Lớp ${user.className}` : 'Toàn trường'})
+                <Trophy className="w-7 h-7" />{' '}
+                {lbMode === 'classes'
+                  ? 'Thi Đua Giữa Các Lớp Realtime (Trường TH Sơn Hạ)'
+                  : `Bảng Vàng Realtime (${lbScope === 'class' ? `Lớp ${user.className}` : 'Toàn trường'})`}
               </h2>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="flex items-center gap-1 bg-slate-800 p-1 rounded-xl">
                   <button
-                    onClick={() => setLbScope('class')}
+                    onClick={() => setLbMode('individual')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
-                      lbScope === 'class' ? 'bg-sky-500 text-slate-950' : 'text-slate-300'
+                      lbMode === 'individual' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300'
                     }`}
                   >
-                    Lớp {user.className}
+                    👤 Cá nhân
                   </button>
                   <button
-                    onClick={() => setLbScope('all')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
-                      lbScope === 'all' ? 'bg-sky-500 text-slate-950' : 'text-slate-300'
+                    onClick={() => setLbMode('classes')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer flex items-center gap-1 ${
+                      lbMode === 'classes' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300'
                     }`}
                   >
-                    Toàn trường (Top 50)
+                    <Users className="w-3.5 h-3.5" /> 🏫 Thi đua Lớp
                   </button>
                 </div>
+
+                {lbMode === 'individual' && (
+                  <div className="flex items-center gap-1 bg-slate-800 p-1 rounded-xl">
+                    <button
+                      onClick={() => setLbScope('class')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                        lbScope === 'class' ? 'bg-sky-500 text-slate-950' : 'text-slate-300'
+                      }`}
+                    >
+                      Lớp {user.className}
+                    </button>
+                    <button
+                      onClick={() => setLbScope('all')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                        lbScope === 'all' ? 'bg-sky-500 text-slate-950' : 'text-slate-300'
+                      }`}
+                    >
+                      Toàn trường (Top 50)
+                    </button>
+                  </div>
+                )}
 
                 <div className="flex items-center gap-1 bg-slate-800 p-1 rounded-xl">
                   {[
@@ -739,6 +845,104 @@ export default function StudentPortal({
               </div>
             </div>
 
+            {lbMode === 'classes' ? (
+              <div className="space-y-4">
+                {classLeaderboard.length >= 3 && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+                    {[classLeaderboard[1], classLeaderboard[0], classLeaderboard[2]].map((cls, i) => {
+                      const rank = i === 1 ? 1 : i === 0 ? 2 : 3;
+                      const isMyClass = cls.className === user.classCode;
+                      return (
+                        <div
+                          key={cls.className}
+                          className={`rounded-3xl p-5 border-2 text-center space-y-1.5 ${
+                            rank === 1
+                              ? 'bg-gradient-to-b from-amber-500/25 to-slate-900 border-yellow-400 md:-mt-3'
+                              : 'bg-slate-800/80 border-white/15'
+                          } ${isMyClass ? 'ring-2 ring-sky-400' : ''}`}
+                        >
+                          <div className="text-3xl">{rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉'}</div>
+                          <div className="text-2xl font-black text-white">
+                            Lớp {cls.className}{' '}
+                            {isMyClass && <span className="text-xs text-sky-300">(Lớp em)</span>}
+                          </div>
+                          <div className="text-xl font-black text-yellow-300">{cls.totalScore} điểm</div>
+                          <div className="text-xs text-slate-300 font-bold">
+                            {cls.totalStars} ⭐ • {cls.participatingCount}/{cls.studentCount} HS tham gia
+                          </div>
+                          {cls.mvp && (
+                            <div className="text-[11px] text-emerald-300 font-bold">
+                              👑 MVP: {cls.mvp.fullName} ({cls.mvp.totalScore}đ)
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="space-y-2.5">
+                  {classLeaderboard.map((cls, idx) => {
+                    const isMyClass = cls.className === user.classCode;
+                    return (
+                      <div
+                        key={cls.className}
+                        className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-4 ${
+                          isMyClass
+                            ? 'bg-sky-500/20 border-sky-400 ring-2 ring-sky-400/40'
+                            : 'bg-slate-800/70 border-white/10'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3.5">
+                          <div
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-base ${
+                              idx === 0
+                                ? 'bg-yellow-400 text-slate-950'
+                                : idx === 1
+                                ? 'bg-slate-300 text-slate-950'
+                                : idx === 2
+                                ? 'bg-amber-600 text-white'
+                                : 'bg-slate-700 text-slate-300'
+                            }`}
+                          >
+                            #{idx + 1}
+                          </div>
+                          <div>
+                            <div className="font-black text-lg text-white flex items-center gap-2">
+                              🏫 Lớp {cls.className}
+                              {isMyClass && (
+                                <span className="px-2 py-0.5 rounded-md bg-sky-400 text-slate-950 text-[10px] font-black">
+                                  LỚP CỦA EM
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-slate-400 font-bold">
+                              Sĩ số: {cls.studentCount} HS • Tham chiến: {cls.participatingCount} HS
+                              {cls.mvp ? ` • 👑 Dẫn đầu: ${cls.mvp.fullName}` : ''}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-5 text-right">
+                          <div className="hidden sm:block">
+                            <div className="text-xs text-slate-400">TB Chính xác</div>
+                            <div className="font-extrabold text-emerald-400">{cls.avgAccuracy}%</div>
+                          </div>
+                          <div className="hidden sm:block">
+                            <div className="text-xs text-slate-400">Tổng Sao</div>
+                            <div className="font-extrabold text-amber-300">{cls.totalStars} ⭐</div>
+                          </div>
+                          <div>
+                            <div className="text-xs text-slate-400">Tổng điểm lớp</div>
+                            <div className="text-xl font-black text-yellow-300">{cls.totalScore}</div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
             <div className="space-y-2.5">
               {leaderboard.slice(0, 50).map((row, idx) => {
                 const isMe = row.id === user.id;
@@ -779,6 +983,7 @@ export default function StudentPortal({
                         </div>
                         <div className="text-xs text-slate-400 font-bold">
                           {row.avatar?.nickname} • Lớp {row.className} • Cấp {row.level}
+                          {row.streakCount > 0 ? ` • 🔥${row.streakCount}` : ''}
                         </div>
                       </div>
                     </div>
@@ -801,6 +1006,7 @@ export default function StudentPortal({
                 );
               })}
             </div>
+            )}
           </div>
         )}
 

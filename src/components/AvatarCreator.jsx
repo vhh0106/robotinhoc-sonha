@@ -13,6 +13,8 @@ export default function AvatarCreator({ user, isFirstLogin, onSave, onCancel }) 
     face: user?.avatar?.face || 'happy',
     hat: user?.avatar?.hat || 'cap',
     weapon: user?.avatar?.weapon || 'sword',
+    backItem: user?.avatar?.backItem || 'none',
+    pet: user?.avatar?.pet || 'none',
   });
   const [previewAction, setPreviewAction] = useState('idle');
   const [saving, setSaving] = useState(false);

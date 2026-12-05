@@ -13,10 +13,11 @@
 //   collections (`test/connection`, `assignments`, `students`, `classes`,
 //   `results`, `achievements`, `teachers`, `feedbacks`) are preserved 100%
 //   intact to guarantee zero breaking changes.
-//   The three new collections (`robo_profiles`, `robo_questions`,
-//   `robo_attempts`) match this authentication model while enforcing strict
-//   schema (`hasAll` / `hasOnly`), CEL type safety, enum values, numeric
-//   range bounds, ID consistency/immutability, and string/list size limits.
+//   The four game collections (`robo_profiles`, `robo_questions`,
+//   `robo_attempts`, `robo_raids`) match this authentication model while
+//   enforcing strict schema (`hasAll` / `hasOnly`), CEL type safety, enum
+//   values, numeric range bounds, ID/timestamp immutability, and
+//   string/list/map size limits.
 //
 // Existing Collections (Preserved Intact):
 //   - test/connection: Health-check document (read-only)
@@ -39,10 +40,15 @@
 //   - grade: number (optional, 1..12)
 //   - avatarCreated: bool (required)
 //   - avatar: map (required, allowed keys: nickname, skinColor, shirtColor,
-//       pantsColor, face, hat, weapon; all bounded strings)
+//       pantsColor, face, hat, weapon, backItem, pet; all bounded strings)
 //   - stats: map (required, allowed keys: totalScore, coins, xp, level, stars,
 //       monstersDefeated [all numbers >= 0 with upper bounds],
 //       stagesCompleted [list <= 200])
+//   - inventory: map (optional, allowed keys: pets [list <= 30],
+//       backItems [list <= 30], consumables [map <= 20])
+//   - engagement: map (optional, allowed keys: streakCount [number 0..3650],
+//       lastActiveDate [string <= 32], dailyDate [string <= 32],
+//       dailyProgress [map <= 30], badges [list <= 50])
 //   - updatedAt: string (required, 1..64 chars, ISO 8601)
 //
 // Collection: robo_questions
@@ -89,6 +95,28 @@
 //   - answers: list (optional, <= 100 items)
 //   - createdAt: string (required, 1..64 chars, ISO 8601)
 //
+// Collection: robo_raids
+// Document ID: {raidId} (Live Classroom Boss Raid realtime multiplayer room)
+// Fields:
+//   - id: string (required, 1..128 chars, equals doc ID, immutable)
+//   - code: string (required, 3..12 chars, room join code)
+//   - title: string (required, 1..150 chars)
+//   - hostName: string (required, 1..100 chars)
+//   - subject: string (required, in ['all', 'tin-hoc', 'cong-nghe'])
+//   - grade: int (required, in [0, 3, 4, 5]; 0 = all grades)
+//   - classFilter: string (optional, <= 32 chars)
+//   - status: string (required, in ['waiting', 'active', 'victory', 'ended'])
+//   - bossName: string (required, 1..100 chars)
+//   - bossColor: string (optional, <= 32 chars)
+//   - bossMaxHp: number (required, 100..100000)
+//   - bossHp: number (required, 0..100000, <= bossMaxHp)
+//   - questionIds: list (optional, <= 100 items)
+//   - players: map (optional, <= 200 entries)
+//   - recentHits: list (optional, <= 50 items)
+//   - rewardCoins: number (optional, 0..5000)
+//   - createdAt: string (required, 1..64 chars, ISO 8601, immutable)
+//   - updatedAt: string (required, 1..64 chars, ISO 8601)
+//
 // ===============================================================
 
 rules_version = '2';
@@ -107,25 +135,6 @@ service cloud.firestore {
 
     function incoming() {
       return request.resource.data;
-    }
-
-    // Standard Firebase Auth & ownership helpers (ready for Firebase Auth migration)
-    function isAuthenticated() {
-      return request.auth != null;
-    }
-
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-
-    function uidUnchanged() {
-      return !('uid' in request.resource.data) ||
-        (isAuthenticated() && request.resource.data.uid == request.auth.uid);
-    }
-
-    function uidNotModified() {
-      return !('uid' in request.resource.data) ||
-        request.resource.data.uid == resource.data.uid;
     }
 
     // Reusable bounded-type validation helpers for Roblox game collections
@@ -286,18 +295,20 @@ service cloud.firestore {
     // New Collections for Realtime 3D Roblox Learning Game
     // ===============================================================
 
-    // 3D Roblox student profiles (avatar customization & game progression stats)
+    // 3D Roblox student profiles (avatar, stats, shop inventory, quests & badges)
     match /robo_profiles/{studentId} {
-      function isValidRoboAvatar(av) {
+      function isValidAvatar(av) {
         return av is map
-          && av.keys().hasOnly(['nickname', 'skinColor', 'shirtColor', 'pantsColor', 'face', 'hat', 'weapon'])
+          && av.keys().hasOnly(['nickname', 'skinColor', 'shirtColor', 'pantsColor', 'face', 'hat', 'weapon', 'backItem', 'pet'])
           && isOptionalBoundedString(av, 'nickname', 64)
           && isOptionalBoundedString(av, 'skinColor', 32)
           && isOptionalBoundedString(av, 'shirtColor', 32)
           && isOptionalBoundedString(av, 'pantsColor', 32)
           && isOptionalBoundedString(av, 'face', 32)
           && isOptionalBoundedString(av, 'hat', 32)
-          && isOptionalBoundedString(av, 'weapon', 32);
+          && isOptionalBoundedString(av, 'weapon', 32)
+          && isOptionalBoundedString(av, 'backItem', 32)
+          && isOptionalBoundedString(av, 'pet', 32);
       }
 
       function isValidRoboStats(st) {
@@ -312,16 +323,36 @@ service cloud.firestore {
           && (!('stagesCompleted' in st) || (st.stagesCompleted is list && st.stagesCompleted.size() <= 200));
       }
 
+      function isValidRoboInventory(inv) {
+        return inv is map
+          && inv.keys().hasOnly(['pets', 'backItems', 'consumables'])
+          && (!('pets' in inv) || (inv.pets is list && inv.pets.size() <= 30))
+          && (!('backItems' in inv) || (inv.backItems is list && inv.backItems.size() <= 30))
+          && (!('consumables' in inv) || (inv.consumables is map && inv.consumables.size() <= 20));
+      }
+
+      function isValidRoboEngagement(eng) {
+        return eng is map
+          && eng.keys().hasOnly(['streakCount', 'lastActiveDate', 'dailyDate', 'dailyProgress', 'badges'])
+          && isOptionalBoundedNumber(eng, 'streakCount', 0, 3650)
+          && isOptionalBoundedString(eng, 'lastActiveDate', 32)
+          && isOptionalBoundedString(eng, 'dailyDate', 32)
+          && (!('dailyProgress' in eng) || (eng.dailyProgress is map && eng.dailyProgress.size() <= 30))
+          && (!('badges' in eng) || (eng.badges is list && eng.badges.size() <= 50));
+      }
+
       function isValidRoboProfile(data) {
         return data.keys().hasAll(['studentId', 'avatarCreated', 'avatar', 'stats', 'updatedAt'])
-          && data.keys().hasOnly(['studentId', 'studentName', 'classCode', 'grade', 'avatarCreated', 'avatar', 'stats', 'updatedAt'])
+          && data.keys().hasOnly(['studentId', 'studentName', 'classCode', 'grade', 'avatarCreated', 'avatar', 'stats', 'inventory', 'engagement', 'updatedAt'])
           && data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128
           && isOptionalBoundedString(data, 'studentName', 100)
           && isOptionalBoundedString(data, 'classCode', 32)
           && isOptionalBoundedNumber(data, 'grade', 1, 12)
           && data.avatarCreated is bool
-          && isValidRoboAvatar(data.avatar)
+          && isValidAvatar(data.avatar)
           && isValidRoboStats(data.stats)
+          && (!('inventory' in data) || isValidRoboInventory(data.inventory))
+          && (!('engagement' in data) || isValidRoboEngagement(data.engagement))
           && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
       }
 
@@ -418,6 +449,42 @@ service cloud.firestore {
         && incoming().id == attemptId;
       allow update: if false;
       allow delete: if isValidId(attemptId);
+    }
+
+    // Live Classroom Boss Raid rooms (realtime multiplayer classroom battle)
+    match /robo_raids/{raidId} {
+      function isValidRoboRaid(data) {
+        return data.keys().hasAll(['id', 'code', 'title', 'hostName', 'subject', 'grade', 'status', 'bossName', 'bossMaxHp', 'bossHp', 'createdAt', 'updatedAt'])
+          && data.keys().hasOnly(['id', 'code', 'title', 'hostName', 'subject', 'grade', 'classFilter', 'status', 'bossName', 'bossColor', 'bossMaxHp', 'bossHp', 'questionIds', 'players', 'recentHits', 'rewardCoins', 'createdAt', 'updatedAt'])
+          && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+          && data.code is string && data.code.size() >= 3 && data.code.size() <= 12
+          && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
+          && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 100
+          && data.subject is string && (data.subject in ['all', 'tin-hoc', 'cong-nghe'])
+          && data.grade is int && (data.grade in [0, 3, 4, 5])
+          && isOptionalBoundedString(data, 'classFilter', 32)
+          && data.status is string && (data.status in ['waiting', 'active', 'victory', 'ended'])
+          && data.bossName is string && data.bossName.size() >= 1 && data.bossName.size() <= 100
+          && isOptionalBoundedString(data, 'bossColor', 32)
+          && data.bossMaxHp is number && data.bossMaxHp >= 100 && data.bossMaxHp <= 100000
+          && data.bossHp is number && data.bossHp >= 0 && data.bossHp <= 100000 && data.bossHp <= data.bossMaxHp
+          && (!('questionIds' in data) || (data.questionIds is list && data.questionIds.size() <= 100))
+          && (!('players' in data) || (data.players is map && data.players.size() <= 200))
+          && (!('recentHits' in data) || (data.recentHits is list && data.recentHits.size() <= 50))
+          && isOptionalBoundedNumber(data, 'rewardCoins', 0, 5000)
+          && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+          && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+      }
+
+      allow read: if true;
+      allow create: if isValidId(raidId)
+        && incoming().id == raidId
+        && isValidRoboRaid(incoming());
+      allow update: if isValidId(raidId)
+        && incoming().id == resource.data.id
+        && incoming().createdAt == resource.data.createdAt
+        && isValidRoboRaid(incoming());
+      allow delete: if isValidId(raidId);
     }
   }
 }

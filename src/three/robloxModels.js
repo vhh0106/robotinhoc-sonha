@@ -426,6 +426,139 @@ function buildWeapon(weaponType = 'sword') {
   return group;
 }
 
+function buildBackItem(backItem) {
+  if (!backItem || backItem === 'none') return null;
+  const group = new THREE.Group();
+  const mat = (color, emissive = '#000000', metal = 0.2, rough = 0.3) =>
+    new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: emissive === '#000000' ? 0 : 0.4, metalness: metal, roughness: rough });
+
+  if (backItem === 'hero-cape') {
+    const cape = new THREE.Mesh(new THREE.BoxGeometry(1.06, 1.35, 0.08), mat('#ef4444', '#7f1d1d', 0.1));
+    cape.position.set(0, 1.38, -0.42);
+    cape.rotation.x = 0.18;
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.16, 0.2), mat('#facc15', '#854d0e', 0.5));
+    collar.position.set(0, 2.02, -0.32);
+    group.add(cape, collar);
+  } else if (backItem === 'angel-wings' || backItem === 'dragon-wings') {
+    const isDragon = backItem === 'dragon-wings';
+    const wingMat = isDragon
+      ? mat('#f97316', '#dc2626', 0.25, 0.25)
+      : mat('#f8fafc', '#bae6fd', 0.1, 0.2);
+    const tipMat = isDragon
+      ? mat('#facc15', '#ea580c', 0.3)
+      : mat('#38bdf8', '#0284c7', 0.2);
+
+    const makeWing = (side) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.28, 1.82, -0.38);
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.1), wingMat);
+      upper.position.set(side * 0.52, 0.12, -0.05);
+      upper.rotation.z = side * 0.25;
+      const lower = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.32, 0.09), tipMat);
+      lower.position.set(side * 0.72, -0.22, -0.08);
+      lower.rotation.z = side * -0.18;
+      pivot.add(upper, lower);
+      return pivot;
+    };
+
+    const wingL = makeWing(-1);
+    const wingR = makeWing(1);
+    group.add(wingL, wingR);
+    group.userData = { wingL, wingR };
+  } else if (backItem === 'jetpack') {
+    const tankL = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.92, 10), mat('#38bdf8', '#0369a1', 0.6));
+    tankL.position.set(-0.26, 1.62, -0.45);
+    const tankR = tankL.clone();
+    tankR.position.x = 0.26;
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.24, 0.24), mat('#334155', '#000000', 0.7));
+    bridge.position.set(0, 1.68, -0.42);
+    const flameL = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.46, 6), mat('#facc15', '#f97316', 0.1));
+    flameL.rotation.x = Math.PI;
+    flameL.position.set(-0.26, 0.96, -0.45);
+    const flameR = flameL.clone();
+    flameR.position.x = 0.26;
+    group.add(tankL, tankR, bridge, flameL, flameR);
+    group.userData = { flameL, flameR };
+  }
+  return group;
+}
+
+export function createRobloxPet(petId) {
+  if (!petId || petId === 'none') return null;
+  const group = new THREE.Group();
+  const styles = {
+    'cat-scratch': { body: '#fb923c', accent: '#fef08a', ears: 'cat' },
+    'robo-bit': { body: '#38bdf8', accent: '#bae6fd', ears: 'antenna' },
+    'owl-wise': { body: '#a855f7', accent: '#fde047', ears: 'owl' },
+    'dragon-code': { body: '#ef4444', accent: '#facc15', ears: 'horns' },
+    'unicorn-solar': { body: '#ec4899', accent: '#34d399', ears: 'unicorn' },
+  };
+  const cfg = styles[petId] || styles['cat-scratch'];
+  const mainMat = new THREE.MeshStandardMaterial({ color: cfg.body, roughness: 0.28, metalness: 0.1 });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: cfg.accent,
+    emissive: cfg.accent,
+    emissiveIntensity: 0.35,
+    roughness: 0.25,
+  });
+  const darkMat = new THREE.MeshStandardMaterial({ color: '#0f172a' });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.3 });
+
+  // Iconic Roblox Pet Simulator blocky cube pet!
+  const cube = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.58, 0.62), mainMat);
+  cube.castShadow = true;
+  group.add(cube);
+
+  // Cute eyes on front (+Z)
+  const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.15, 0.05), darkMat);
+  eyeL.position.set(-0.14, 0.06, 0.31);
+  const eyeR = eyeL.clone();
+  eyeR.position.x = 0.14;
+  const shineL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.06), whiteMat);
+  shineL.position.set(-0.16, 0.1, 0.32);
+  const shineR = shineL.clone();
+  shineR.position.x = 0.12;
+  group.add(eyeL, eyeR, shineL, shineR);
+
+  // Top traits by pet type
+  if (cfg.ears === 'cat' || cfg.ears === 'owl') {
+    const earL = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.24, 4), accentMat);
+    earL.position.set(-0.2, 0.38, 0);
+    const earR = earL.clone();
+    earR.position.x = 0.2;
+    group.add(earL, earR);
+  } else if (cfg.ears === 'antenna') {
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.28, 6), darkMat);
+    rod.position.y = 0.4;
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), accentMat);
+    bulb.position.y = 0.56;
+    group.add(rod, bulb);
+  } else if (cfg.ears === 'horns') {
+    const hL = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.32, 5), accentMat);
+    hL.position.set(-0.2, 0.42, 0);
+    hL.rotation.z = 0.28;
+    const hR = hL.clone();
+    hR.position.x = 0.2;
+    hR.rotation.z = -0.28;
+    group.add(hL, hR);
+  } else if (cfg.ears === 'unicorn') {
+    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.38, 6), accentMat);
+    horn.position.set(0, 0.45, 0.12);
+    horn.rotation.x = 0.25;
+    group.add(horn);
+  }
+
+  // Little flapping side wings on pet
+  const pWingL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.08), accentMat);
+  pWingL.position.set(-0.42, 0.05, -0.05);
+  const pWingR = pWingL.clone();
+  pWingR.position.x = 0.42;
+  group.add(pWingL, pWingR);
+
+  group.userData = { pWingL, pWingR };
+  return group;
+}
+
 /**
  * Builds an articulated 3D Roblox-style R6 avatar!
  */
@@ -437,6 +570,8 @@ export function createRobloxCharacter(avatarConfig = {}) {
     face = 'happy',
     hat = 'cap',
     weapon = 'sword',
+    backItem = 'none',
+    pet = 'none',
   } = avatarConfig;
 
   const root = new THREE.Group();
@@ -531,6 +666,20 @@ export function createRobloxCharacter(avatarConfig = {}) {
 
   body.add(leftLegPivot, rightLegPivot, torso, backpack, leftArmPivot, rightArmPivot, headPivot);
 
+  // Equipped Wings / Cape / Jetpack on back!
+  const backItemMesh = buildBackItem(backItem);
+  if (backItemMesh) {
+    backpack.visible = false;
+    body.add(backItemMesh);
+  }
+
+  // Equipped Floating 3D Roblox Pet beside character!
+  const petMesh = createRobloxPet(pet);
+  if (petMesh) {
+    petMesh.position.set(-1.35, 2.35, -0.2);
+    root.add(petMesh);
+  }
+
   root.userData = {
     body,
     leftLegPivot,
@@ -539,14 +688,49 @@ export function createRobloxCharacter(avatarConfig = {}) {
     rightArmPivot,
     headPivot,
     weaponMesh,
+    backItemMesh,
+    petMesh,
   };
 
   return root;
 }
 
 export function animateRobloxCharacter(char, time, mode = 'idle', attackProgress = 0) {
-  const { body, leftLegPivot, rightLegPivot, leftArmPivot, rightArmPivot, headPivot } = char.userData;
+  const {
+    body,
+    leftLegPivot,
+    rightLegPivot,
+    leftArmPivot,
+    rightArmPivot,
+    headPivot,
+    backItemMesh,
+    petMesh,
+  } = char.userData;
   if (!body) return;
+
+  // Animate equipped wings / jetpack flames
+  if (backItemMesh?.userData?.wingL) {
+    const flap = Math.sin(time * (mode === 'walk' || mode === 'jump' ? 12 : 4.5)) * 0.32;
+    backItemMesh.userData.wingL.rotation.y = 0.25 + flap;
+    backItemMesh.userData.wingR.rotation.y = -0.25 - flap;
+  }
+  if (backItemMesh?.userData?.flameL) {
+    const pulse = 0.8 + Math.sin(time * 24) * 0.35;
+    backItemMesh.userData.flameL.scale.set(1, pulse, 1);
+    backItemMesh.userData.flameR.scale.set(1, pulse, 1);
+  }
+
+  // Animate floating 3D Pet companion!
+  if (petMesh) {
+    petMesh.position.y = 2.35 + Math.sin(time * 4.2) * 0.22;
+    petMesh.position.x = -1.32 + Math.cos(time * 2.1) * 0.14;
+    petMesh.rotation.y = Math.sin(time * 1.8) * 0.25;
+    if (petMesh.userData?.pWingL) {
+      const pf = Math.sin(time * 14) * 0.45;
+      petMesh.userData.pWingL.rotation.z = pf;
+      petMesh.userData.pWingR.rotation.z = -pf;
+    }
+  }
 
   if (mode === 'walk') {
     const swing = Math.sin(time * 11) * 0.72;

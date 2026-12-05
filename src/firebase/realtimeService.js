@@ -11,6 +11,7 @@ import {
   where,
   limit,
   writeBatch,
+  runTransaction,
 } from 'firebase/firestore';
 import { db } from './config';
 import {
@@ -20,6 +21,11 @@ import {
   TOPICS,
   TOPICS_BY_SUBJECT,
 } from '../curriculum/index';
+import {
+  MYSTERY_EGG_PRICE,
+  PET_CATALOG,
+  getPetById,
+} from '../data/shopCatalog';
 
 export const DEFAULT_AVATAR = {
   nickname: 'Chiến Binh Tri Thức',
@@ -29,6 +35,8 @@ export const DEFAULT_AVATAR = {
   face: 'happy',
   hat: 'cap',
   weapon: 'sword',
+  backItem: 'none',
+  pet: 'none',
 };
 
 export const DEFAULT_STATS = {
@@ -40,6 +48,66 @@ export const DEFAULT_STATS = {
   monstersDefeated: 0,
   stagesCompleted: [],
 };
+
+export const DEFAULT_INVENTORY = {
+  pets: [],
+  backItems: [],
+  consumables: {
+    hint5050: 1, // Starter gift so every student can try 50/50 immediately!
+    shield: 1,
+    heal: 1,
+    doubleScore: 0,
+  },
+};
+
+export function getTodayVN() {
+  return new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+}
+
+export function getYesterdayVN() {
+  const d = new Date(Date.now() - 86400000);
+  return d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+}
+
+export function createEmptyDailyProgress() {
+  return {
+    tinHocCompleted: 0,
+    congNgheCompleted: 0,
+    correctAnswers: 0,
+    monstersDefeated: 0,
+    claimedQuests: [],
+  };
+}
+
+export function normalizeEngagement(rawEng) {
+  const today = getTodayVN();
+  const isSameDay = rawEng?.dailyDate === today;
+  const dp = isSameDay && rawEng?.dailyProgress ? rawEng.dailyProgress : createEmptyDailyProgress();
+  return {
+    streakCount: Number(rawEng?.streakCount) || 0,
+    lastActiveDate: String(rawEng?.lastActiveDate || ''),
+    dailyDate: today,
+    dailyProgress: {
+      tinHocCompleted: Number(dp.tinHocCompleted) || 0,
+      congNgheCompleted: Number(dp.congNgheCompleted) || 0,
+      correctAnswers: Number(dp.correctAnswers) || 0,
+      monstersDefeated: Number(dp.monstersDefeated) || 0,
+      claimedQuests: Array.isArray(dp.claimedQuests) ? dp.claimedQuests : [],
+    },
+    badges: Array.isArray(rawEng?.badges) ? rawEng.badges : [],
+  };
+}
+
+export function normalizeInventory(rawInv) {
+  return {
+    pets: Array.isArray(rawInv?.pets) ? rawInv.pets : [],
+    backItems: Array.isArray(rawInv?.backItems) ? rawInv.backItems : [],
+    consumables: {
+      ...DEFAULT_INVENTORY.consumables,
+      ...(rawInv?.consumables || {}),
+    },
+  };
+}
 
 export function extractGradeFromClassCode(classCode) {
   const m = String(classCode || '').match(/(\d)/);
@@ -90,6 +158,8 @@ export function normalizeStudent(rawDoc, profileDoc) {
         ? profileDoc.stats.stagesCompleted
         : [],
     },
+    inventory: normalizeInventory(profileDoc?.inventory),
+    engagement: normalizeEngagement(profileDoc?.engagement),
   };
 }
 
@@ -107,6 +177,67 @@ export function normalizeTeacher(rawDoc) {
   };
 }
 
+function buildCleanProfilePayload(student, overrides = {}) {
+  const av = overrides.avatar || student.avatar || DEFAULT_AVATAR;
+  const st = overrides.stats || student.stats || DEFAULT_STATS;
+  const inv = normalizeInventory(overrides.inventory || student.inventory);
+  const eng = normalizeEngagement(overrides.engagement || student.engagement);
+
+  return {
+    studentId: student.id,
+    studentName: String(student.fullName || 'Học sinh').slice(0, 100),
+    classCode: String(student.classCode || '3A').slice(0, 32),
+    grade: extractGradeFromClassCode(student.classCode),
+    avatarCreated: Boolean(overrides.avatarCreated ?? student.avatarCreated),
+    avatar: {
+      nickname: String(av.nickname || student.fullName || 'Chiến Binh').trim().slice(0, 24),
+      skinColor: String(av.skinColor || DEFAULT_AVATAR.skinColor),
+      shirtColor: String(av.shirtColor || DEFAULT_AVATAR.shirtColor),
+      pantsColor: String(av.pantsColor || DEFAULT_AVATAR.pantsColor),
+      face: String(av.face || DEFAULT_AVATAR.face),
+      hat: String(av.hat || DEFAULT_AVATAR.hat),
+      weapon: String(av.weapon || DEFAULT_AVATAR.weapon),
+      backItem: String(av.backItem || 'none'),
+      pet: String(av.pet || 'none'),
+    },
+    stats: {
+      totalScore: Math.max(0, Math.round(Number(st.totalScore) || 0)),
+      coins: Math.max(0, Math.round(Number(st.coins) || 0)),
+      xp: Math.max(0, Math.round(Number(st.xp) || 0)),
+      level: Math.max(1, Math.round(Number(st.level) || 1)),
+      stars: Math.max(0, Math.round(Number(st.stars) || 0)),
+      monstersDefeated: Math.max(0, Math.round(Number(st.monstersDefeated) || 0)),
+      stagesCompleted: Array.isArray(st.stagesCompleted) ? st.stagesCompleted.slice(0, 200) : [],
+    },
+    inventory: {
+      pets: inv.pets.slice(0, 30),
+      backItems: inv.backItems.slice(0, 30),
+      consumables: {
+        hint5050: Math.max(0, Math.round(Number(inv.consumables.hint5050) || 0)),
+        shield: Math.max(0, Math.round(Number(inv.consumables.shield) || 0)),
+        heal: Math.max(0, Math.round(Number(inv.consumables.heal) || 0)),
+        doubleScore: Math.max(0, Math.round(Number(inv.consumables.doubleScore) || 0)),
+      },
+    },
+    engagement: {
+      streakCount: Math.max(0, Math.round(Number(eng.streakCount) || 0)),
+      lastActiveDate: String(eng.lastActiveDate || '').slice(0, 32),
+      dailyDate: String(eng.dailyDate || getTodayVN()).slice(0, 32),
+      dailyProgress: {
+        tinHocCompleted: Math.max(0, Math.round(Number(eng.dailyProgress.tinHocCompleted) || 0)),
+        congNgheCompleted: Math.max(0, Math.round(Number(eng.dailyProgress.congNgheCompleted) || 0)),
+        correctAnswers: Math.max(0, Math.round(Number(eng.dailyProgress.correctAnswers) || 0)),
+        monstersDefeated: Math.max(0, Math.round(Number(eng.dailyProgress.monstersDefeated) || 0)),
+        claimedQuests: Array.isArray(eng.dailyProgress.claimedQuests)
+          ? eng.dailyProgress.claimedQuests.slice(0, 20)
+          : [],
+      },
+      badges: Array.isArray(eng.badges) ? eng.badges.slice(0, 50) : [],
+    },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 // =========================================================================
 // REALTIME SUBSCRIPTIONS (100% Firestore onSnapshot, ZERO persistent cache)
 // =========================================================================
@@ -117,12 +248,13 @@ export function subscribeStudents(onData, onError) {
     { includeMetadataChanges: false },
     (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      list.sort((a, b) =>
-        String(a.classCode || '').localeCompare(String(b.classCode || ''), 'vi') ||
-        String(a.studentCode || a.studentName || '').localeCompare(
-          String(b.studentCode || b.studentName || ''),
-          'vi'
-        )
+      list.sort(
+        (a, b) =>
+          String(a.classCode || '').localeCompare(String(b.classCode || ''), 'vi') ||
+          String(a.studentCode || a.studentName || '').localeCompare(
+            String(b.studentCode || b.studentName || ''),
+            'vi'
+          )
       );
       onData(list);
     },
@@ -182,21 +314,6 @@ export function subscribeProfiles(onData, onError) {
   );
 }
 
-export function subscribeSingleProfile(studentId, onData, onError) {
-  if (!studentId) return () => {};
-  return onSnapshot(
-    doc(db, 'robo_profiles', studentId),
-    { includeMetadataChanges: false },
-    (snap) => {
-      onData(snap.exists() ? { studentId: snap.id, ...snap.data() } : null);
-    },
-    (err) => {
-      console.error('subscribeSingleProfile error:', err);
-      onError?.(err);
-    }
-  );
-}
-
 export function subscribeQuestions(onData, onError) {
   return onSnapshot(
     collection(db, 'robo_questions'),
@@ -239,6 +356,22 @@ export function subscribeAttempts(onData, onError, studentId = null) {
   );
 }
 
+export function subscribeRaids(onData, onError) {
+  return onSnapshot(
+    collection(db, 'robo_raids'),
+    { includeMetadataChanges: false },
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      onData(list);
+    },
+    (err) => {
+      console.error('subscribeRaids error:', err);
+      onError?.(err);
+    }
+  );
+}
+
 // =========================================================================
 // SERVER-AUTHORITATIVE LOGIN (getDocFromServer / getDocsFromServer — NO CACHE)
 // =========================================================================
@@ -250,13 +383,11 @@ export async function loginTeacherServer(username, password) {
     throw new Error('Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu giáo viên!');
   }
 
-  // First try direct doc lookup from server
   let matched = null;
   const directSnap = await getDocFromServer(doc(db, 'teachers', cleanUser));
   if (directSnap.exists()) {
     matched = { username: directSnap.id, ...directSnap.data() };
   } else {
-    // Fallback case-insensitive lookup directly from Firestore server
     const allSnap = await getDocsFromServer(collection(db, 'teachers'));
     allSnap.docs.forEach((d) => {
       const data = { username: d.id, ...d.data() };
@@ -307,7 +438,6 @@ export async function loginStudentServer({ studentId, studentCode, pin }) {
     throw new Error('Mã PIN không chính xác! Hãy kiểm tra lại mã PIN 6 ký tự thầy/cô đã cấp.');
   }
 
-  // Fetch student's realtime 3D profile directly from Firestore server
   const profSnap = await getDocFromServer(doc(db, 'robo_profiles', studentDoc.id));
   const profileDoc = profSnap.exists() ? profSnap.data() : null;
 
@@ -315,7 +445,7 @@ export async function loginStudentServer({ studentId, studentCode, pin }) {
 }
 
 // =========================================================================
-// SEED 282 SGK QUESTIONS TO FIRESTORE (IF EMPTY OR ON TEACHER REQUEST)
+// SEED 282 SGK QUESTIONS TO FIRESTORE (IF EMPTY)
 // =========================================================================
 
 let seedingPromise = null;
@@ -360,7 +490,7 @@ export async function seedCurriculumQuestionsIfEmpty() {
 }
 
 // =========================================================================
-// STUDENT PROFILE (3D AVATAR & STATS) — REALTIME WRITES
+// STUDENT PROFILE: AVATAR, SHOP, PETS, DAILY QUESTS & ATTEMPTS
 // =========================================================================
 
 export async function saveStudentAvatarRealtime(student, avatar) {
@@ -368,40 +498,200 @@ export async function saveStudentAvatarRealtime(student, avatar) {
   const snap = await getDocFromServer(profRef);
   const existing = snap.exists() ? snap.data() : null;
 
-  const cleanAvatar = {
-    nickname: String(avatar?.nickname || student.fullName).trim().slice(0, 24),
-    skinColor: String(avatar?.skinColor || DEFAULT_AVATAR.skinColor),
-    shirtColor: String(avatar?.shirtColor || DEFAULT_AVATAR.shirtColor),
-    pantsColor: String(avatar?.pantsColor || DEFAULT_AVATAR.pantsColor),
-    face: String(avatar?.face || DEFAULT_AVATAR.face),
-    hat: String(avatar?.hat || DEFAULT_AVATAR.hat),
-    weapon: String(avatar?.weapon || DEFAULT_AVATAR.weapon),
+  const mergedAvatar = {
+    ...(existing?.avatar || student.avatar || DEFAULT_AVATAR),
+    ...avatar,
   };
 
-  const payload = {
-    studentId: student.id,
-    studentName: student.fullName,
-    classCode: student.classCode,
-    grade: extractGradeFromClassCode(student.classCode),
+  const payload = buildCleanProfilePayload(student, {
     avatarCreated: true,
-    avatar: cleanAvatar,
-    stats: existing?.stats || { ...DEFAULT_STATS },
-    updatedAt: new Date().toISOString(),
-  };
+    avatar: mergedAvatar,
+    stats: existing?.stats || student.stats || DEFAULT_STATS,
+    inventory: existing?.inventory || student.inventory,
+    engagement: existing?.engagement || student.engagement,
+  });
 
   await setDoc(profRef, payload);
-  return {
-    ...student,
-    avatarCreated: true,
-    avatar: cleanAvatar,
-    stats: payload.stats,
-  };
+  return { ...student, ...payload };
+}
+
+export async function buyShopItemRealtime(student, { type, itemId, price }) {
+  const profRef = doc(db, 'robo_profiles', student.id);
+  const snap = await getDocFromServer(profRef);
+  const existing = snap.exists() ? snap.data() : null;
+  const stats = { ...DEFAULT_STATS, ...(existing?.stats || student.stats || {}) };
+  const inventory = normalizeInventory(existing?.inventory || student.inventory);
+  const engagement = normalizeEngagement(existing?.engagement || student.engagement);
+  const avatar = { ...DEFAULT_AVATAR, ...(existing?.avatar || student.avatar || {}) };
+
+  if (stats.coins < price) {
+    throw new Error(`Em cần thêm ${price - stats.coins} Xu nữa để mua vật phẩm này!`);
+  }
+
+  if (type === 'pet') {
+    if (inventory.pets.includes(itemId)) {
+      throw new Error('Em đã sở hữu thú cưng 3D này rồi!');
+    }
+    stats.coins -= price;
+    inventory.pets = [...inventory.pets, itemId];
+    avatar.pet = itemId;
+    if (!engagement.badges.includes('pet-owner')) {
+      engagement.badges = [...engagement.badges, 'pet-owner'];
+    }
+  } else if (type === 'backItem') {
+    if (inventory.backItems.includes(itemId)) {
+      throw new Error('Em đã sở hữu trang bị 3D này rồi!');
+    }
+    stats.coins -= price;
+    inventory.backItems = [...inventory.backItems, itemId];
+    avatar.backItem = itemId;
+  } else if (type === 'consumable') {
+    stats.coins -= price;
+    inventory.consumables[itemId] = (Number(inventory.consumables[itemId]) || 0) + 1;
+  }
+
+  const payload = buildCleanProfilePayload(student, {
+    avatarCreated: Boolean(existing?.avatarCreated ?? student.avatarCreated),
+    avatar,
+    stats,
+    inventory,
+    engagement,
+  });
+  await setDoc(profRef, payload);
+  return payload;
+}
+
+export async function hatchMysteryEggRealtime(student) {
+  const profRef = doc(db, 'robo_profiles', student.id);
+  const snap = await getDocFromServer(profRef);
+  const existing = snap.exists() ? snap.data() : null;
+  const stats = { ...DEFAULT_STATS, ...(existing?.stats || student.stats || {}) };
+  const inventory = normalizeInventory(existing?.inventory || student.inventory);
+  const engagement = normalizeEngagement(existing?.engagement || student.engagement);
+  const avatar = { ...DEFAULT_AVATAR, ...(existing?.avatar || student.avatar || {}) };
+
+  if (stats.coins < MYSTERY_EGG_PRICE) {
+    throw new Error(`Cần ${MYSTERY_EGG_PRICE} Xu để ấp Trứng Bí Ẩn!`);
+  }
+
+  // Weighted roll favoring unowned pets so kids stay excited!
+  const weights = [35, 28, 20, 12, 5];
+  let roll = Math.random() * 100;
+  let chosen = PET_CATALOG[0];
+  for (let i = 0; i < PET_CATALOG.length; i++) {
+    roll -= weights[i];
+    if (roll <= 0) {
+      chosen = PET_CATALOG[i];
+      break;
+    }
+  }
+
+  const alreadyOwned = inventory.pets.includes(chosen.id);
+  let refund = 0;
+  stats.coins -= MYSTERY_EGG_PRICE;
+  if (alreadyOwned) {
+    refund = 80;
+    stats.coins += refund;
+  } else {
+    inventory.pets = [...inventory.pets, chosen.id];
+    avatar.pet = chosen.id;
+    if (!engagement.badges.includes('pet-owner')) {
+      engagement.badges = [...engagement.badges, 'pet-owner'];
+    }
+  }
+
+  const payload = buildCleanProfilePayload(student, {
+    avatarCreated: Boolean(existing?.avatarCreated ?? student.avatarCreated),
+    avatar,
+    stats,
+    inventory,
+    engagement,
+  });
+  await setDoc(profRef, payload);
+  return { pet: chosen, alreadyOwned, refund };
+}
+
+export async function equipCosmeticRealtime(student, { field, value }) {
+  const profRef = doc(db, 'robo_profiles', student.id);
+  const snap = await getDocFromServer(profRef);
+  const existing = snap.exists() ? snap.data() : null;
+  const avatar = { ...DEFAULT_AVATAR, ...(existing?.avatar || student.avatar || {}), [field]: value };
+
+  const payload = buildCleanProfilePayload(student, {
+    avatarCreated: Boolean(existing?.avatarCreated ?? student.avatarCreated),
+    avatar,
+    stats: existing?.stats || student.stats,
+    inventory: existing?.inventory || student.inventory,
+    engagement: existing?.engagement || student.engagement,
+  });
+  await setDoc(profRef, payload);
+  return payload;
+}
+
+export async function consumePowerUpRealtime(student, itemId) {
+  const profRef = doc(db, 'robo_profiles', student.id);
+  const snap = await getDocFromServer(profRef);
+  const existing = snap.exists() ? snap.data() : null;
+  const inventory = normalizeInventory(existing?.inventory || student.inventory);
+  if ((Number(inventory.consumables[itemId]) || 0) <= 0) return false;
+  inventory.consumables[itemId] -= 1;
+
+  const payload = buildCleanProfilePayload(student, {
+    avatarCreated: Boolean(existing?.avatarCreated ?? student.avatarCreated),
+    avatar: existing?.avatar || student.avatar,
+    stats: existing?.stats || student.stats,
+    inventory,
+    engagement: existing?.engagement || student.engagement,
+  });
+  await setDoc(profRef, payload);
+  return true;
+}
+
+export async function claimDailyQuestRealtime(student, quest) {
+  const profRef = doc(db, 'robo_profiles', student.id);
+  const snap = await getDocFromServer(profRef);
+  const existing = snap.exists() ? snap.data() : null;
+  const stats = { ...DEFAULT_STATS, ...(existing?.stats || student.stats || {}) };
+  const inventory = normalizeInventory(existing?.inventory || student.inventory);
+  const engagement = normalizeEngagement(existing?.engagement || student.engagement);
+
+  if (engagement.dailyProgress.claimedQuests.includes(quest.id)) {
+    throw new Error('Em đã nhận phần thưởng nhiệm vụ này hôm nay rồi!');
+  }
+
+  engagement.dailyProgress.claimedQuests = [...engagement.dailyProgress.claimedQuests, quest.id];
+  stats.coins += quest.rewardCoins || 0;
+  stats.xp += quest.rewardXp || 0;
+  stats.level = Math.floor(stats.xp / 200) + 1;
+
+  if (quest.rewardItem) {
+    const cur = Number(inventory.consumables[quest.rewardItem.id]) || 0;
+    inventory.consumables[quest.rewardItem.id] = cur + (quest.rewardItem.qty || 1);
+  }
+
+  const payload = buildCleanProfilePayload(student, {
+    avatarCreated: Boolean(existing?.avatarCreated ?? student.avatarCreated),
+    avatar: existing?.avatar || student.avatar,
+    stats,
+    inventory,
+    engagement,
+  });
+  await setDoc(profRef, payload);
+  return payload;
 }
 
 export async function saveAttemptRealtime(student, payload) {
   const stage = STAGES.find((s) => s.id === payload.stageId) || STAGES[0];
   const now = new Date().toISOString();
   const attemptId = `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  // Apply equipped Pet passive bonuses!
+  const petObj = getPetById(student?.avatar?.pet);
+  const scoreMult = 1 + (petObj?.scoreBonusPct || 0) / 100;
+  const coinMult = 1 + (petObj?.coinBonusPct || 0) / 100;
+
+  const finalScore = Math.max(0, Math.round((Number(payload.score) || 0) * scoreMult));
+  const finalCoins = Math.max(0, Math.round((Number(payload.coinsEarned) || 0) * coinMult));
 
   const cleanAnswers = (payload.answers || []).slice(0, 100).map((a) => ({
     questionId: String(a.questionId || ''),
@@ -421,8 +711,8 @@ export async function saveAttemptRealtime(student, payload) {
     mode: stage.mode === 'advanced' ? 'advanced' : 'lesson',
     stageName: stage.name,
     grade: Number(stage.grade) || 3,
-    score: Math.max(0, Math.round(Number(payload.score) || 0)),
-    coinsEarned: Math.max(0, Math.round(Number(payload.coinsEarned) || 0)),
+    score: finalScore,
+    coinsEarned: finalCoins,
     xpEarned: Math.max(0, Math.round(Number(payload.xpEarned) || 0)),
     stars: Math.min(3, Math.max(0, Math.round(Number(payload.stars) || 0))),
     monstersDefeated: Math.max(0, Math.round(Number(payload.monstersDefeated) || 0)),
@@ -434,10 +724,8 @@ export async function saveAttemptRealtime(student, payload) {
     createdAt: now,
   };
 
-  // 1. Write new attempt directly to Firestore
   await setDoc(doc(db, 'robo_attempts', attemptId), attemptDoc);
 
-  // 2. Compute fresh cumulative stats directly from server profile + attempts
   const profRef = doc(db, 'robo_profiles', student.id);
   const [profSnap, stuAttemptsSnap] = await Promise.all([
     getDocFromServer(profRef),
@@ -472,19 +760,224 @@ export async function saveAttemptRealtime(student, payload) {
     stagesCompleted,
   };
 
-  const nextProfile = {
-    studentId: student.id,
-    studentName: student.fullName,
-    classCode: student.classCode,
-    grade: extractGradeFromClassCode(student.classCode),
+  // Update Daily Streak 🔥, Daily Quest progress & Achievement Badges!
+  const engagement = normalizeEngagement(existingProf?.engagement);
+  const today = getTodayVN();
+  const yesterday = getYesterdayVN();
+  if (engagement.lastActiveDate !== today) {
+    engagement.streakCount =
+      engagement.lastActiveDate === yesterday ? engagement.streakCount + 1 : 1;
+    engagement.lastActiveDate = today;
+  }
+  engagement.dailyProgress.correctAnswers += attemptDoc.correctCount;
+  engagement.dailyProgress.monstersDefeated += attemptDoc.monstersDefeated;
+  if (attemptDoc.completed) {
+    if (attemptDoc.subject === 'cong-nghe') engagement.dailyProgress.congNgheCompleted += 1;
+    else engagement.dailyProgress.tinHocCompleted += 1;
+  }
+
+  const badgeSet = new Set(engagement.badges || []);
+  if (attemptDoc.completed) badgeSet.add('first-win');
+  if (attemptDoc.stars >= 3) badgeSet.add('perfect-3star');
+  if (engagement.streakCount >= 3) badgeSet.add('streak-3');
+  const playedTinHoc = allStuAttempts.some((a) => a.completed && a.subject === 'tin-hoc');
+  const playedCongNghe = allStuAttempts.some((a) => a.completed && a.subject === 'cong-nghe');
+  if (playedTinHoc && playedCongNghe) badgeSet.add('dual-subject');
+  engagement.badges = [...badgeSet];
+
+  const nextProfile = buildCleanProfilePayload(student, {
     avatarCreated: Boolean(existingProf?.avatarCreated ?? student.avatarCreated),
-    avatar: existingProf?.avatar || student.avatar || { ...DEFAULT_AVATAR },
+    avatar: existingProf?.avatar || student.avatar,
     stats: nextStats,
-    updatedAt: now,
-  };
+    inventory: existingProf?.inventory || student.inventory,
+    engagement,
+  });
 
   await setDoc(profRef, nextProfile);
   return { attempt: attemptDoc, stats: nextStats };
+}
+
+// =========================================================================
+// LIVE CLASSROOM BOSS RAID (`robo_raids`) — MULTIPLAYER REALTIME
+// =========================================================================
+
+export async function createRaidRoomRealtime({
+  hostName,
+  title,
+  subject = 'all',
+  grade = 0,
+  classFilter = 'all',
+  bossName = 'Đại Ma Vương Siêu Cấp',
+  bossColor = '#dc2626',
+  bossMaxHp = 1500,
+  questionIds = [],
+  rewardCoins = 100,
+}) {
+  const id = `raid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const code = String(Math.floor(1000 + Math.random() * 9000));
+  const now = new Date().toISOString();
+
+  const payload = {
+    id,
+    code,
+    title: String(title || 'Đấu Trùm Cả Lớp 3D').slice(0, 150),
+    hostName: String(hostName || 'Giáo viên').slice(0, 100),
+    subject: ['all', 'tin-hoc', 'cong-nghe'].includes(subject) ? subject : 'all',
+    grade: [0, 3, 4, 5].includes(Number(grade)) ? Number(grade) : 0,
+    classFilter: String(classFilter || 'all').slice(0, 32),
+    status: 'waiting',
+    bossName: String(bossName || 'Đại Ma Vương').slice(0, 100),
+    bossColor: String(bossColor || '#dc2626').slice(0, 32),
+    bossMaxHp: Math.min(100000, Math.max(100, Number(bossMaxHp) || 1500)),
+    bossHp: Math.min(100000, Math.max(100, Number(bossMaxHp) || 1500)),
+    questionIds: (questionIds || []).slice(0, 100),
+    players: {},
+    recentHits: [],
+    rewardCoins: Math.min(5000, Math.max(0, Number(rewardCoins) || 100)),
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await setDoc(doc(db, 'robo_raids', id), payload);
+  return payload;
+}
+
+export async function updateRaidStatusRealtime(raidId, status) {
+  await updateDoc(doc(db, 'robo_raids', raidId), {
+    status,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export async function deleteRaidRoomRealtime(raidId) {
+  await deleteDoc(doc(db, 'robo_raids', raidId));
+}
+
+export async function joinRaidRealtime(raidId, student) {
+  const raidRef = doc(db, 'robo_raids', raidId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(raidRef);
+    if (!snap.exists()) throw new Error('Phòng Đấu Trùm không còn tồn tại!');
+    const data = snap.data();
+    const players = { ...(data.players || {}) };
+    if (!players[student.id]) {
+      players[student.id] = {
+        studentId: student.id,
+        name: student.fullName,
+        nickname: student.avatar?.nickname || student.fullName,
+        classCode: student.classCode,
+        damage: 0,
+        correct: 0,
+        answered: 0,
+        rewardClaimed: false,
+      };
+      tx.update(raidRef, {
+        players,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+  });
+}
+
+export async function submitRaidHitRealtime(raidId, student, { damage = 100, isCorrect = true }) {
+  const raidRef = doc(db, 'robo_raids', raidId);
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(raidRef);
+    if (!snap.exists()) throw new Error('Phòng Đấu Trùm đã đóng!');
+    const data = snap.data();
+    if (data.status !== 'active') return { bossHp: data.bossHp, status: data.status };
+
+    const players = { ...(data.players || {}) };
+    const prevP = players[student.id] || {
+      studentId: student.id,
+      name: student.fullName,
+      nickname: student.avatar?.nickname || student.fullName,
+      classCode: student.classCode,
+      damage: 0,
+      correct: 0,
+      answered: 0,
+      rewardClaimed: false,
+    };
+
+    const actualDamage = isCorrect ? Math.max(0, Math.round(Number(damage) || 100)) : 0;
+    const nextHp = Math.max(0, (Number(data.bossHp) || 0) - actualDamage);
+    const nextStatus = nextHp <= 0 ? 'victory' : 'active';
+
+    players[student.id] = {
+      ...prevP,
+      damage: (Number(prevP.damage) || 0) + actualDamage,
+      correct: (Number(prevP.correct) || 0) + (isCorrect ? 1 : 0),
+      answered: (Number(prevP.answered) || 0) + 1,
+    };
+
+    let recentHits = Array.isArray(data.recentHits) ? [...data.recentHits] : [];
+    if (isCorrect) {
+      recentHits.unshift({
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        studentName: student.fullName,
+        classCode: student.classCode,
+        damage: actualDamage,
+        at: new Date().toISOString(),
+      });
+      recentHits = recentHits.slice(0, 15);
+    }
+
+    tx.update(raidRef, {
+      bossHp: nextHp,
+      status: nextStatus,
+      players,
+      recentHits,
+      updatedAt: new Date().toISOString(),
+    });
+
+    return { bossHp: nextHp, status: nextStatus };
+  });
+}
+
+export async function claimRaidRewardRealtime(raidId, student, rewardCoins = 100) {
+  const raidRef = doc(db, 'robo_raids', raidId);
+  const profRef = doc(db, 'robo_profiles', student.id);
+
+  let alreadyClaimed = false;
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(raidRef);
+    if (!snap.exists()) return;
+    const data = snap.data();
+    const players = { ...(data.players || {}) };
+    if (players[student.id]?.rewardClaimed) {
+      alreadyClaimed = true;
+      return;
+    }
+    if (players[student.id]) {
+      players[student.id] = { ...players[student.id], rewardClaimed: true };
+      tx.update(raidRef, { players, updatedAt: new Date().toISOString() });
+    }
+  });
+
+  if (alreadyClaimed) return { claimed: false };
+
+  const profSnap = await getDocFromServer(profRef);
+  const existing = profSnap.exists() ? profSnap.data() : null;
+  const stats = { ...DEFAULT_STATS, ...(existing?.stats || student.stats || {}) };
+  const engagement = normalizeEngagement(existing?.engagement || student.engagement);
+  const bonusCoins = Number(rewardCoins) || 100;
+  stats.coins += bonusCoins;
+  stats.totalScore += bonusCoins * 2;
+  stats.xp += 150;
+  stats.level = Math.floor(stats.xp / 200) + 1;
+  if (!engagement.badges.includes('raid-hero')) {
+    engagement.badges = [...engagement.badges, 'raid-hero'];
+  }
+
+  const payload = buildCleanProfilePayload(student, {
+    avatarCreated: Boolean(existing?.avatarCreated ?? student.avatarCreated),
+    avatar: existing?.avatar || student.avatar,
+    stats,
+    inventory: existing?.inventory || student.inventory,
+    engagement,
+  });
+  await setDoc(profRef, payload);
+  return { claimed: true, bonusCoins };
 }
 
 // =========================================================================
@@ -518,7 +1011,6 @@ export async function createStudentInFirestore(data, teacherName = '') {
   const studentCode = String(data.studentCode || `${classCode}-${Math.floor(10 + Math.random() * 89)}`).trim();
   const pin = String(data.pin || generatePin(6)).trim().toUpperCase();
 
-  // Strictly match existing Firestore security rule hasOnly for `students`!
   const docPayload = {
     id,
     studentName: studentName.slice(0, 100),
@@ -606,7 +1098,6 @@ export async function awardBonusPointsRealtime(student, bonusPoints = 50) {
   const snap = await getDocFromServer(profRef);
   const existing = snap.exists() ? snap.data() : null;
   const prevStats = existing?.stats || { ...DEFAULT_STATS };
-  const now = new Date().toISOString();
 
   const nextStats = {
     ...prevStats,
@@ -614,20 +1105,18 @@ export async function awardBonusPointsRealtime(student, bonusPoints = 50) {
     coins: Math.max(0, (Number(prevStats.coins) || 0) + Math.round(bonusPoints / 2)),
   };
 
-  await setDoc(profRef, {
-    studentId: student.id,
-    studentName: student.fullName,
-    classCode: student.classCode,
-    grade: extractGradeFromClassCode(student.classCode),
+  const payload = buildCleanProfilePayload(student, {
     avatarCreated: Boolean(existing?.avatarCreated ?? student.avatarCreated),
-    avatar: existing?.avatar || student.avatar || { ...DEFAULT_AVATAR },
+    avatar: existing?.avatar || student.avatar,
     stats: nextStats,
-    updatedAt: now,
+    inventory: existing?.inventory || student.inventory,
+    engagement: existing?.engagement || student.engagement,
   });
+  await setDoc(profRef, payload);
 }
 
 // =========================================================================
-// TEACHER CRUD: `robo_questions` COLLECTION (REALTIME)
+// TEACHER CRUD: `robo_questions` COLLECTION
 // =========================================================================
 
 export async function saveQuestionRealtime(mode, data) {
@@ -670,7 +1159,7 @@ export async function deleteQuestionRealtime(questionId) {
 }
 
 // =========================================================================
-// LIVE COMPUTATIONS (PURE FUNCTIONS OVER REALTIME SNAPSHOTS)
+// LIVE COMPUTATIONS: INDIVIDUAL & CLASS COMPETITION LEADERBOARDS + ANALYTICS
 // =========================================================================
 
 export function computeLeaderboard(students, attempts, { className = 'all', subject = 'all' } = {}) {
@@ -715,6 +1204,8 @@ export function computeLeaderboard(students, attempts, { className = 'all', subj
         grade: s.grade,
         avatar: s.avatar,
         avatarCreated: s.avatarCreated,
+        streakCount: s.engagement?.streakCount || 0,
+        badges: s.engagement?.badges || [],
         totalScore: score,
         coins: s.stats?.coins || 0,
         xp: s.stats?.xp || 0,
@@ -730,6 +1221,53 @@ export function computeLeaderboard(students, attempts, { className = 'all', subj
       };
     })
     .sort((a, b) => b.totalScore - a.totalScore || b.stars - a.stars || b.accuracy - a.accuracy);
+}
+
+export function computeClassLeaderboard(students, attempts, subject = 'all') {
+  const individual = computeLeaderboard(students, attempts, { className: 'all', subject });
+  const map = {};
+
+  individual.forEach((stu) => {
+    const cls = stu.className || 'Khác';
+    if (!map[cls]) {
+      map[cls] = {
+        className: cls,
+        studentCount: 0,
+        participatingCount: 0,
+        totalScore: 0,
+        totalStars: 0,
+        totalMonsters: 0,
+        totalAttempts: 0,
+        accSum: 0,
+        accCount: 0,
+        mvp: null,
+      };
+    }
+    const row = map[cls];
+    row.studentCount += 1;
+    if (stu.avatarCreated || stu.attemptsCount > 0 || stu.totalScore > 0) {
+      row.participatingCount += 1;
+    }
+    row.totalScore += stu.totalScore;
+    row.totalStars += stu.stars;
+    row.totalMonsters += stu.monstersDefeated;
+    row.totalAttempts += stu.attemptsCount;
+    if (stu.attemptsCount > 0) {
+      row.accSum += stu.accuracy;
+      row.accCount += 1;
+    }
+    if (!row.mvp || stu.totalScore > row.mvp.totalScore) {
+      row.mvp = { fullName: stu.fullName, totalScore: stu.totalScore, avatar: stu.avatar };
+    }
+  });
+
+  return Object.values(map)
+    .map((c) => ({
+      ...c,
+      avgScore: c.studentCount > 0 ? Math.round(c.totalScore / c.studentCount) : 0,
+      avgAccuracy: c.accCount > 0 ? Math.round(c.accSum / c.accCount) : 0,
+    }))
+    .sort((a, b) => b.totalScore - a.totalScore || b.totalStars - a.totalStars || a.className.localeCompare(b.className, 'vi'));
 }
 
 export function computeAnalytics(students, questions, attempts, subject = 'all') {
