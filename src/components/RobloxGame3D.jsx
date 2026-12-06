@@ -1271,10 +1271,10 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
 
       {/* MONSTER BATTLE CHALLENGE MODAL (SGK TIN HỌC QUESTION) */}
       {activeMonster && currentQuestion && !stageVictory && !gameOver && (
-        <div className="absolute inset-0 z-30 bg-slate-950/55 backdrop-blur-[2px] flex items-end md:items-center justify-center p-3 md:p-6">
-          <div className="w-full max-w-2xl bg-slate-900/95 border-2 border-sky-400/50 rounded-3xl overflow-hidden blox-card">
+        <div className="absolute inset-0 z-30 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-2.5 md:p-5">
+          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-slate-900/95 border-2 border-sky-400/50 rounded-3xl blox-card">
             {/* Monster Battle Header */}
-            <div className="bg-gradient-to-r from-rose-600 via-purple-700 to-indigo-700 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="sticky top-0 z-10 bg-gradient-to-r from-rose-600 via-purple-700 to-indigo-700 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="px-2 py-0.5 rounded-md bg-black/30 text-yellow-300 text-xs font-extrabold uppercase">
@@ -1305,7 +1305,7 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
             </div>
 
             {/* Question Body */}
-            <div className="p-5 md:p-6 space-y-4">
+            <div className="p-4 md:p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-400">
                 <span>
                   📚 SGK {currentQuestion.subject === 'cong-nghe' ? 'Công nghệ' : 'Tin học'} Lớp{' '}

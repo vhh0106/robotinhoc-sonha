@@ -18,6 +18,10 @@ import {
   X,
   CheckSquare,
   ListChecks,
+  ChevronDown,
+  ChevronUp,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import BossPreview3D from './BossPreview3D';
 import BossRaidLobby3D from './BossRaidLobby3D';
@@ -54,6 +58,8 @@ export default function BossRaidTeacher({
 }) {
   const [selectedRaidId, setSelectedRaidId] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [showCreateForm, setShowCreateForm] = useState(() => !raids.some((r) => r.status !== 'ended'));
+  const [projectorMode, setProjectorMode] = useState(false);
 
   const [form, setForm] = useState({
     title: 'Đấu Trùm Ôn Tập Cuối Tiết!',
@@ -200,6 +206,7 @@ export default function BossRaidTeacher({
         rewardCoins: Number(form.rewardCoins) || 100,
       });
       setSelectedRaidId(created.id);
+      setShowCreateForm(false);
       onToast?.(
         `🚀 Đã tạo phòng Đấu Trùm mã ${created.code} với ${effectiveCreateQuestionIds.length} câu hỏi!`
       );
@@ -271,9 +278,201 @@ export default function BossRaidTeacher({
             Chọn chính xác bộ câu hỏi SGK cho Trùm, mở Sảnh Chờ 3D để cả lớp tương tác rồi cùng bắn hạ Trùm khổng lồ!
           </p>
         </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {activeRaid && (
+            <button
+              type="button"
+              onClick={() => setProjectorMode((v) => !v)}
+              className={`px-3.5 py-2 rounded-xl font-extrabold text-xs md:text-sm flex items-center gap-1.5 cursor-pointer border transition ${
+                projectorMode
+                  ? 'bg-slate-900 text-yellow-300 border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              {projectorMode ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              {projectorMode ? 'Thoát chế độ Máy chiếu' : '🖥️ Chế độ Máy chiếu'}
+            </button>
+          )}
+          {!projectorMode && activeRaid && (
+            <button
+              type="button"
+              onClick={() => setShowCreateForm((v) => !v)}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs md:text-sm flex items-center gap-1.5 cursor-pointer shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              {showCreateForm ? 'Thu gọn form tạo phòng' : 'Tạo phòng mới'}
+              {showCreateForm ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Create New Boss Raid Form */}
+      {/* ACTIVE ROOM PROJECTOR STAGE FIRST (so teacher NEVER has to scroll past create form to project!) */}
+      {activeRaid && (
+        <div className="rounded-3xl bg-gradient-to-br from-slate-950 via-indigo-950 to-rose-950 text-white border-2 border-rose-500/60 p-5 md:p-6 shadow-2xl space-y-5">
+          {/* Projector Top Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="px-4 py-2 rounded-2xl bg-yellow-400 text-slate-950 font-black text-2xl tracking-widest shadow-lg flex items-center gap-2">
+                <Monitor className="w-6 h-6" /> MÃ: {activeRaid.code}
+              </div>
+              <div>
+                <div className="text-xs font-extrabold text-rose-300 uppercase">
+                  {activeRaid.status === 'active'
+                    ? '🔥 TRẬN ĐẤU ĐANG DIỄN RA'
+                    : activeRaid.status === 'victory'
+                    ? '🏆 CẢ LỚP CHIẾN THẮNG!'
+                    : activeRaid.status === 'ended'
+                    ? '🏁 ĐÃ KẾT THÚC'
+                    : '⏳ SẢNH CHỜ CHUNG 3D — HỌC SINH ĐANG VÀO'}
+                </div>
+                <h2 className="text-xl md:text-2xl font-black text-white">{activeRaid.title}</h2>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingActiveIds(null);
+                  setInspectModalOpen(true);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/50 text-sky-200 font-extrabold text-sm flex items-center gap-1.5 cursor-pointer"
+              >
+                <BookOpen className="w-4 h-4" /> Câu hỏi Boss ({activeRaidQuestions.length})
+              </button>
+
+              {activeRaid.status === 'waiting' && (
+                <button
+                  onClick={() => handleStatus(activeRaid.id, 'active')}
+                  className="px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-sm flex items-center gap-1.5 cursor-pointer shadow-lg animate-pulse"
+                >
+                  <Play className="w-4 h-4 fill-slate-950" /> BẮT ĐẦU TRẬN ĐẤU!
+                </button>
+              )}
+              {activeRaid.status === 'active' && (
+                <button
+                  onClick={() => handleStatus(activeRaid.id, 'ended')}
+                  className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Square className="w-4 h-4 fill-slate-950" /> Kết thúc trận
+                </button>
+              )}
+              <button
+                onClick={() => handleDelete(activeRaid.id)}
+                className="px-4 py-2.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-200 font-bold text-sm flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" /> Xóa phòng
+              </button>
+            </div>
+          </div>
+
+          {/* Boss Giant HP Bar */}
+          <div>
+            <div className="flex justify-between items-center text-base font-black mb-2">
+              <span className="text-yellow-300">👹 {activeRaid.bossName}</span>
+              <span className="text-rose-200">
+                {activeRaid.bossHp} / {activeRaid.bossMaxHp} HP ({hpPct}%)
+              </span>
+            </div>
+            <div className="h-8 rounded-full bg-slate-950/90 border-2 border-rose-400/60 p-1 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-rose-600 via-orange-500 to-yellow-400 transition-all duration-300"
+                style={{ width: `${hpPct}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Projector Body: Live 3D Shared Waiting Lobby while waiting, or 3-Column Boss Battle while active/victory */}
+          {activeRaid.status === 'waiting' ? (
+            <BossRaidLobby3D raid={activeRaid} user={user} isSpectator={true} height={projectorMode ? 520 : 430} />
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+              <div className="lg:col-span-5 bg-slate-950/50 rounded-2xl border border-white/10 p-4 flex flex-col items-center justify-center">
+                <BossPreview3D
+                  bossColor={activeRaid.bossColor || '#dc2626'}
+                  accentColor="#facc15"
+                  hitPulse={hitPulse}
+                  defeated={activeRaid.status === 'victory' || activeRaid.bossHp <= 0}
+                  height={270}
+                />
+                <div className="mt-2 flex items-center gap-4 text-xs font-bold text-slate-300">
+                  <span className="flex items-center gap-1">
+                    <Users className="w-4 h-4 text-sky-400" /> {playersList.length} HS tham chiến
+                  </span>
+                  <span className="text-yellow-300">🎁 Thưởng +{activeRaid.rewardCoins} Xu/HS</span>
+                </div>
+              </div>
+
+              {/* Live Hits Ticker */}
+              <div className="lg:col-span-3 bg-slate-950/50 rounded-2xl border border-white/10 p-4 flex flex-col">
+                <h3 className="text-sm font-black text-sky-300 flex items-center gap-1.5 mb-3">
+                  <Sparkles className="w-4 h-4" /> Nhật Ký Tấn Công Live
+                </h3>
+                <div className="space-y-2 flex-1 max-h-64 overflow-y-auto">
+                  {(activeRaid.recentHits || []).length === 0 ? (
+                    <div className="text-xs text-slate-400 text-center py-8">
+                      Chưa có đòn đánh nào. Hãy bấm Bắt đầu để học sinh tấn công Trùm!
+                    </div>
+                  ) : (
+                    (activeRaid.recentHits || []).map((h) => (
+                      <div
+                        key={h.id}
+                        className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs"
+                      >
+                        <div className="font-extrabold text-white">
+                          ⚔️ {h.studentName} ({h.classCode})
+                        </div>
+                        <div className="text-yellow-300 font-black">Gây -{h.damage} HP chí mạng!</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* MVP Leaderboard */}
+              <div className="lg:col-span-4 bg-slate-950/50 rounded-2xl border border-white/10 p-4 flex flex-col">
+                <h3 className="text-sm font-black text-yellow-300 flex items-center gap-1.5 mb-3">
+                  <Trophy className="w-4 h-4" /> Bảng Vàng MVP Sát Thương ({playersList.length})
+                </h3>
+                <div className="space-y-2 flex-1 max-h-64 overflow-y-auto">
+                  {playersList.length === 0 ? (
+                    <div className="text-xs text-slate-400 text-center py-8">
+                      Chưa có học sinh nào vào phòng. Hãy chiếu mã{' '}
+                      <strong className="text-yellow-300">{activeRaid.code}</strong> lên màn hình!
+                    </div>
+                  ) : (
+                    playersList.map((p, idx) => (
+                      <div
+                        key={p.studentId}
+                        className={`px-3 py-2 rounded-xl flex items-center justify-between text-xs font-bold ${
+                          idx === 0
+                            ? 'bg-yellow-400/20 border border-yellow-400/50 text-yellow-200'
+                            : 'bg-white/5 text-slate-200'
+                        }`}
+                      >
+                        <div className="truncate">
+                          <span className="font-black mr-1.5">
+                            {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
+                          </span>
+                          {p.name} ({p.classCode})
+                        </div>
+                        <span className="font-black text-amber-300 shrink-0 ml-2">
+                          {p.damage} DMG ({p.correct}/{p.answered})
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Create New Boss Raid Form (Visible when no active room OR toggled open; hidden in Projector Mode) */}
+      {!projectorMode && (!activeRaid || showCreateForm) && (
       <form
         onSubmit={handleCreateRaid}
         className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-5"
@@ -612,168 +811,6 @@ export default function BossRaidTeacher({
           )}
         </div>
       </form>
-
-      {/* Live Projector Stage for Active Room */}
-      {activeRaid && (
-        <div className="rounded-3xl bg-gradient-to-br from-slate-950 via-indigo-950 to-rose-950 text-white border-2 border-rose-500/60 p-6 shadow-2xl space-y-6">
-          {/* Projector Top Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="px-4 py-2 rounded-2xl bg-yellow-400 text-slate-950 font-black text-2xl tracking-widest shadow-lg flex items-center gap-2">
-                <Monitor className="w-6 h-6" /> MÃ: {activeRaid.code}
-              </div>
-              <div>
-                <div className="text-xs font-extrabold text-rose-300 uppercase">
-                  {activeRaid.status === 'active'
-                    ? '🔥 TRẬN ĐẤU ĐANG DIỄN RA'
-                    : activeRaid.status === 'victory'
-                    ? '🏆 CẢ LỚP CHIẾN THẮNG!'
-                    : activeRaid.status === 'ended'
-                    ? '🏁 ĐÃ KẾT THÚC'
-                    : '⏳ PHÒNG CHỜ HỌC SINH VÀO'}
-                </div>
-                <h2 className="text-2xl font-black text-white">{activeRaid.title}</h2>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingActiveIds(null);
-                  setInspectModalOpen(true);
-                }}
-                className="px-4 py-2.5 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/50 text-sky-200 font-extrabold text-sm flex items-center gap-1.5 cursor-pointer"
-              >
-                <BookOpen className="w-4 h-4" /> Câu hỏi Boss ({activeRaidQuestions.length})
-              </button>
-
-              {activeRaid.status === 'waiting' && (
-                <button
-                  onClick={() => handleStatus(activeRaid.id, 'active')}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-sm flex items-center gap-1.5 cursor-pointer shadow-lg animate-pulse"
-                >
-                  <Play className="w-4 h-4 fill-slate-950" /> BẮT ĐẦU TRẬN ĐẤU!
-                </button>
-              )}
-              {activeRaid.status === 'active' && (
-                <button
-                  onClick={() => handleStatus(activeRaid.id, 'ended')}
-                  className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Square className="w-4 h-4 fill-slate-950" /> Kết thúc trận
-                </button>
-              )}
-              <button
-                onClick={() => handleDelete(activeRaid.id)}
-                className="px-4 py-2.5 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-200 font-bold text-sm flex items-center gap-1.5 cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" /> Xóa phòng
-              </button>
-            </div>
-          </div>
-
-          {/* Boss Giant HP Bar */}
-          <div>
-            <div className="flex justify-between items-center text-base font-black mb-2">
-              <span className="text-yellow-300">👹 {activeRaid.bossName}</span>
-              <span className="text-rose-200">
-                {activeRaid.bossHp} / {activeRaid.bossMaxHp} HP ({hpPct}%)
-              </span>
-            </div>
-            <div className="h-8 rounded-full bg-slate-950/90 border-2 border-rose-400/60 p-1 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-rose-600 via-orange-500 to-yellow-400 transition-all duration-300"
-                style={{ width: `${hpPct}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Projector Body: Live 3D Shared Waiting Lobby while waiting, or 3-Column Boss Battle while active/victory */}
-          {activeRaid.status === 'waiting' ? (
-            <BossRaidLobby3D raid={activeRaid} user={user} isSpectator={true} height={430} />
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-              <div className="lg:col-span-5 bg-slate-950/50 rounded-2xl border border-white/10 p-4 flex flex-col items-center justify-center">
-                <BossPreview3D
-                  bossColor={activeRaid.bossColor || '#dc2626'}
-                  accentColor="#facc15"
-                  hitPulse={hitPulse}
-                  defeated={activeRaid.status === 'victory' || activeRaid.bossHp <= 0}
-                  height={270}
-                />
-                <div className="mt-2 flex items-center gap-4 text-xs font-bold text-slate-300">
-                  <span className="flex items-center gap-1">
-                    <Users className="w-4 h-4 text-sky-400" /> {playersList.length} HS tham chiến
-                  </span>
-                  <span className="text-yellow-300">🎁 Thưởng +{activeRaid.rewardCoins} Xu/HS</span>
-                </div>
-              </div>
-
-              {/* Live Hits Ticker */}
-              <div className="lg:col-span-3 bg-slate-950/50 rounded-2xl border border-white/10 p-4 flex flex-col">
-                <h3 className="text-sm font-black text-sky-300 flex items-center gap-1.5 mb-3">
-                  <Sparkles className="w-4 h-4" /> Nhật Ký Tấn Công Live
-                </h3>
-                <div className="space-y-2 flex-1 max-h-64 overflow-y-auto">
-                  {(activeRaid.recentHits || []).length === 0 ? (
-                    <div className="text-xs text-slate-400 text-center py-8">
-                      Chưa có đòn đánh nào. Hãy bấm Bắt đầu để học sinh tấn công Trùm!
-                    </div>
-                  ) : (
-                    (activeRaid.recentHits || []).map((h) => (
-                      <div
-                        key={h.id}
-                        className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs"
-                      >
-                        <div className="font-extrabold text-white">
-                          ⚔️ {h.studentName} ({h.classCode})
-                        </div>
-                        <div className="text-yellow-300 font-black">Gây -{h.damage} HP chí mạng!</div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              {/* MVP Leaderboard */}
-              <div className="lg:col-span-4 bg-slate-950/50 rounded-2xl border border-white/10 p-4 flex flex-col">
-                <h3 className="text-sm font-black text-yellow-300 flex items-center gap-1.5 mb-3">
-                  <Trophy className="w-4 h-4" /> Bảng Vàng MVP Sát Thương ({playersList.length})
-                </h3>
-                <div className="space-y-2 flex-1 max-h-64 overflow-y-auto">
-                  {playersList.length === 0 ? (
-                    <div className="text-xs text-slate-400 text-center py-8">
-                      Chưa có học sinh nào vào phòng. Hãy chiếu mã{' '}
-                      <strong className="text-yellow-300">{activeRaid.code}</strong> lên màn hình!
-                    </div>
-                  ) : (
-                    playersList.map((p, idx) => (
-                      <div
-                        key={p.studentId}
-                        className={`px-3 py-2 rounded-xl flex items-center justify-between text-xs font-bold ${
-                          idx === 0
-                            ? 'bg-yellow-400/20 border border-yellow-400/50 text-yellow-200'
-                            : 'bg-white/5 text-slate-200'
-                        }`}
-                      >
-                        <div className="truncate">
-                          <span className="font-black mr-1.5">
-                            {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
-                          </span>
-                          {p.name} ({p.classCode})
-                        </div>
-                        <span className="font-black text-amber-300 shrink-0 ml-2">
-                          {p.damage} DMG ({p.correct}/{p.answered})
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
       )}
 
       {/* List of existing rooms */}

@@ -9,6 +9,8 @@ import {
   KeyRound,
   School,
   Users,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import AvatarPreview3D from './AvatarPreview3D';
 import { loginStudentServer, loginTeacherServer } from '../firebase/realtimeService';
@@ -21,6 +23,8 @@ const DEMO_HERO = {
   face: 'star',
   hat: 'crown',
   weapon: 'sword',
+  backItem: 'angel-wings',
+  pet: 'cat-scratch',
 };
 
 export default function LoginScreen({
@@ -44,6 +48,7 @@ export default function LoginScreen({
   // Teacher login
   const [teacherUsername, setTeacherUsername] = useState('');
   const [teacherPassword, setTeacherPassword] = useState('');
+  const [showTeacherPass, setShowTeacherPass] = useState(false);
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -122,14 +127,14 @@ export default function LoginScreen({
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-400/20 border border-emerald-400/40 text-emerald-300 text-xs font-extrabold">
               <Wifi className="w-3.5 h-3.5 animate-pulse" />
-              Realtime Firestore • Không lưu bộ nhớ đệm
+              Kết nối Trực Tuyến • Trường Tiểu học Sơn Hạ
             </div>
             <h1 className="mt-3 text-3xl font-black text-white leading-tight">
               RoboTin Học <span className="text-yellow-400">& Công Nghệ 3D</span>
             </h1>
             <p className="mt-2 text-sky-200 text-sm font-semibold leading-relaxed">
-              Dùng chung trực tiếp danh sách tài khoản Học sinh & Giáo viên từ Firebase của{' '}
-              <strong className="text-yellow-300">Trường Tiểu học Sơn Hạ</strong>. Chinh phục 82 bài SGK Kết nối tri thức & 6 Đấu trường Nâng cao!
+              Vừa chơi vừa học theo bộ sách{' '}
+              <strong className="text-yellow-300">SGK Kết nối tri thức Lớp 3–5</strong> với 88 ải 3D, Nuôi Thú cưng & Đấu Trùm Cả Lớp!
             </p>
           </div>
 
@@ -163,9 +168,11 @@ export default function LoginScreen({
         <div className="lg:col-span-7 p-6 md:p-8 flex flex-col justify-center space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-2xl font-black text-white">Đăng nhập Realtime</h2>
+              <h2 className="text-2xl font-black text-white">Đăng Nhập Học Tập 3D</h2>
               <p className="text-slate-400 text-xs font-semibold mt-0.5">
-                Xác thực trực tiếp trên máy chủ Firebase (không dùng cache cục bộ)
+                {tab === 'student'
+                  ? 'Chọn tên của em và nhập Mã PIN thầy/cô đã cấp để vào đấu trường!'
+                  : 'Cổng quản lý lớp học, ngân hàng SGK và Đấu Trùm Cả Lớp'}
               </p>
             </div>
             <div className="flex bg-slate-800 p-1 rounded-2xl border border-white/10">
@@ -267,7 +274,22 @@ export default function LoginScreen({
                         <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           value={studentSearch}
-                          onChange={(e) => setStudentSearch(e.target.value)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setStudentSearch(val);
+                            const kw = val.trim().toLowerCase();
+                            if (kw) {
+                              const matches = students.filter(
+                                (s) =>
+                                  (!activeClass || s.classCode === activeClass) &&
+                                  (s.fullName.toLowerCase().includes(kw) ||
+                                    String(s.studentCode || '').toLowerCase().includes(kw))
+                              );
+                              if (matches.length === 1) {
+                                setSelectedStudentId(matches[0].id);
+                              }
+                            }
+                          }}
                           placeholder="Gõ tên em..."
                           className="w-full pl-9 pr-3 py-2.5 rounded-2xl bg-slate-800 border-2 border-slate-700 focus:border-sky-400 focus:outline-none text-white font-bold text-sm"
                         />
@@ -365,14 +387,24 @@ export default function LoginScreen({
                 <label className="block text-xs font-extrabold uppercase text-amber-300 mb-1.5">
                   Mật khẩu
                 </label>
-                <input
-                  required
-                  type="password"
-                  value={teacherPassword}
-                  onChange={(e) => setTeacherPassword(e.target.value)}
-                  placeholder="Nhập mật khẩu..."
-                  className="w-full px-4 py-3 rounded-2xl bg-slate-800 border-2 border-slate-700 focus:border-amber-400 focus:outline-none text-white font-bold"
-                />
+                <div className="relative">
+                  <input
+                    required
+                    type={showTeacherPass ? 'text' : 'password'}
+                    value={teacherPassword}
+                    onChange={(e) => setTeacherPassword(e.target.value)}
+                    placeholder="Nhập mật khẩu..."
+                    className="w-full px-4 pr-11 py-3 rounded-2xl bg-slate-800 border-2 border-slate-700 focus:border-amber-400 focus:outline-none text-white font-bold"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowTeacherPass((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-white cursor-pointer"
+                    title={showTeacherPass ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  >
+                    {showTeacherPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
 
               {error && (

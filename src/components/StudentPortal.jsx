@@ -291,6 +291,32 @@ export default function StudentPortal({
             </div>
 
             <div className="lg:col-span-8 space-y-5">
+              {openRaidsCount > 0 && (
+                <button
+                  onClick={() => {
+                    sound.click();
+                    setSelectedSubject((s) => s || 'tin-hoc');
+                    setView('raid');
+                  }}
+                  className="w-full text-left rounded-2xl p-4 bg-gradient-to-r from-rose-600 via-red-600 to-orange-500 border-2 border-yellow-300 shadow-xl flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:brightness-105 transition"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="text-3xl animate-bounce">⚔️</span>
+                    <div>
+                      <div className="text-xs font-black text-yellow-200 uppercase">
+                        🔥 ĐANG MỞ PHÒNG ĐẤU TRÙM CẢ LỚP ({openRaidsCount} PHÒNG)
+                      </div>
+                      <div className="text-base md:text-lg font-black text-white">
+                        Thầy/cô đang mở Sảnh Chờ 3D — Bấm vào gặp gỡ các bạn và diệt Trùm ngay!
+                      </div>
+                    </div>
+                  </div>
+                  <span className="px-4 py-2 rounded-xl bg-yellow-400 text-slate-950 font-black text-xs shrink-0">
+                    VÀO SẢNH CHỜ 3D →
+                  </span>
+                </button>
+              )}
+
               <div>
                 <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-400/20 border border-emerald-400/40 text-emerald-300 text-xs font-extrabold">
                   📚 Bộ SGK Kết nối tri thức với cuộc sống • Trường Tiểu học Sơn Hạ
@@ -393,49 +419,75 @@ export default function StudentPortal({
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-sky-950 via-indigo-950 to-slate-950 text-white">
-      <header className="sticky top-0 z-20 bg-slate-950/85 backdrop-blur-xl border-b border-white/10">
-        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-20 bg-slate-950/90 backdrop-blur-xl border-b border-white/10">
+        {/* Top Compact Brand + Quick Status Bar */}
+        <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div
-              className={`w-10 h-10 rounded-2xl flex items-center justify-center font-black text-lg shadow-lg bg-gradient-to-br ${
+              className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-base shadow-lg shrink-0 bg-gradient-to-br ${
                 isIT ? 'from-sky-400 to-indigo-600' : 'from-emerald-400 to-teal-600'
               }`}
             >
               {isIT ? '💻' : '🔧'}
             </div>
-            <div>
-              <div className="font-game font-bold text-lg leading-tight text-white flex items-center gap-2">
-                <span>RoboTin Học</span>
-                <span
-                  className={`px-2 py-0.5 rounded-lg text-xs font-black ${
+            <div className="min-w-0">
+              <div className="font-game font-bold text-base md:text-lg leading-tight text-white flex items-center gap-2">
+                <span className="truncate">RoboTin Học</span>
+                <button
+                  onClick={() => {
+                    sound.click();
+                    setView('subject-select');
+                  }}
+                  title="Bấm để đổi giữa môn Tin học và Công nghệ"
+                  className={`px-2 py-0.5 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer transition hover:brightness-110 shrink-0 ${
                     isIT
                       ? 'bg-sky-500/25 text-sky-300 border border-sky-400/40'
                       : 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/40'
                   }`}
                 >
-                  Môn {activeSubjectObj?.name}
-                </span>
-                <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black">
-                  <Wifi className="w-3 h-3" /> Realtime
-                </span>
+                  <span>{activeSubjectObj?.name}</span>
+                  <ArrowLeftRight className="w-3 h-3" />
+                </button>
               </div>
-              <div className="text-xs text-slate-300 font-bold">
-                {user.fullName} ({user.studentCode}) • Lớp {user.className}
+              <div className="text-[11px] text-slate-400 font-bold truncate">
+                {user.fullName} • Lớp {user.className}
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-white/10 text-xs font-black">
+              <span className="text-yellow-300 flex items-center gap-1">
+                <Coins className="w-3.5 h-3.5" /> {stats.coins}
+              </span>
+              <span className="text-slate-600">|</span>
+              <span className="text-orange-300">🔥 {user.engagement?.streakCount || 0}</span>
+            </div>
+
             <button
               onClick={() => {
                 sound.click();
-                setView('subject-select');
+                setView('avatar');
               }}
-              className="px-3.5 py-2 rounded-xl bg-purple-500/25 border border-purple-400/40 text-purple-200 hover:bg-purple-500/35 font-bold text-sm flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-amber-400/20 border border-amber-400/40 text-amber-300 hover:bg-amber-400/30 font-bold text-xs md:text-sm flex items-center gap-1.5 cursor-pointer"
             >
-              <ArrowLeftRight className="w-4 h-4" /> Đổi môn học
+              <Palette className="w-4 h-4" />
+              <span className="hidden sm:inline">Tủ đồ 3D</span>
             </button>
 
+            <button
+              onClick={onLogout}
+              className="p-2 rounded-xl bg-rose-500/20 border border-rose-500/30 text-rose-300 hover:bg-rose-500/30 cursor-pointer"
+              title="Đăng xuất"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Clean Single-Row Primary Navigation Bar (horizontally scrollable on mobile, zero awkward wrapping!) */}
+        <div className="border-t border-white/5 bg-slate-900/60">
+          <div className="max-w-7xl mx-auto px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {[
               { id: 'lobby', label: 'Bản đồ Ải', icon: Swords },
               { id: 'shop', label: 'Cửa hàng & Pet', icon: ShoppingBag },
@@ -452,41 +504,23 @@ export default function StudentPortal({
                     sound.click();
                     setView(tab.id);
                   }}
-                  className={`relative px-3 py-2 rounded-xl font-bold text-xs md:text-sm flex items-center gap-1.5 transition cursor-pointer ${
+                  className={`relative px-3.5 py-2 rounded-xl font-bold text-xs md:text-sm flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap ${
                     view === tab.id
-                      ? 'bg-sky-500 text-slate-950 shadow-lg'
+                      ? 'bg-sky-500 text-slate-950 shadow-md'
                       : tab.pulse
                       ? 'bg-gradient-to-r from-rose-600 to-orange-500 text-white animate-pulse'
-                      : 'bg-slate-800/80 text-slate-200 hover:bg-slate-700'
+                      : 'text-slate-300 hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   <Icon className="w-4 h-4" /> {tab.label}
                   {tab.badge > 0 && (
-                    <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-yellow-400 text-slate-950 text-[10px] font-black">
+                    <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-yellow-400 text-slate-950 text-[10px] font-black leading-none">
                       {tab.badge}
                     </span>
                   )}
                 </button>
               );
             })}
-
-            <button
-              onClick={() => {
-                sound.click();
-                setView('avatar');
-              }}
-              className="px-3.5 py-2 rounded-xl bg-amber-400/20 border border-amber-400/40 text-amber-300 hover:bg-amber-400/30 font-bold text-sm flex items-center gap-1.5 cursor-pointer"
-            >
-              <Palette className="w-4 h-4" /> Tủ đồ 3D
-            </button>
-
-            <button
-              onClick={onLogout}
-              className="p-2 rounded-xl bg-rose-500/20 border border-rose-500/30 text-rose-300 hover:bg-rose-500/30 cursor-pointer"
-              title="Đăng xuất"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
           </div>
         </div>
       </header>
