@@ -117,6 +117,38 @@
 //   - createdAt: string (required, 1..64 chars, ISO 8601, immutable)
 //   - updatedAt: string (required, 1..64 chars, ISO 8601)
 //
+// Subcollection: robo_raids/{raidId}/presence
+// Document ID: {studentId} (3D Waiting Lobby live avatar presence)
+// Fields:
+//   - studentId: string (required, 1..128 chars, equals doc ID, immutable)
+//   - name: string (required, 1..100 chars)
+//   - nickname: string (optional, <= 64 chars)
+//   - classCode: string (required, <= 32 chars)
+//   - avatar: map (optional, allowed keys: nickname [<= 64], skinColor,
+//       shirtColor, pantsColor, face, hat, weapon, backItem, pet [all <= 32])
+//   - x: number (required, -50..50)
+//   - z: number (required, -50..50)
+//   - rotY: number (optional, -100..100)
+//   - action: string (optional, in ['idle', 'walk', 'jump', 'celebrate', 'attack'])
+//   - emote: string (optional, <= 16 chars)
+//   - emoteAt: number (optional, 0..9999999999999)
+//   - bubbleText: string (optional, <= 140 chars)
+//   - bubbleAt: number (optional, 0..9999999999999)
+//   - updatedAt: string (required, 1..64 chars, ISO 8601)
+//
+// Subcollection: robo_raids/{raidId}/messages
+// Document ID: {msgId} (Live classroom lobby chat; immutable after create)
+// Fields:
+//   - id: string (required, 1..128 chars, equals doc ID)
+//   - senderId: string (required, 1..128 chars)
+//   - senderName: string (required, 1..100 chars)
+//   - nickname: string (optional, <= 64 chars)
+//   - classCode: string (optional, <= 32 chars)
+//   - role: string (required, in ['student', 'teacher'])
+//   - text: string (required, 1..140 chars)
+//   - emote: string (optional, <= 16 chars)
+//   - createdAt: string (required, 1..64 chars, ISO 8601)
+//
 // ===============================================================
 
 rules_version = '2';
@@ -485,6 +517,79 @@ service cloud.firestore {
         && incoming().createdAt == resource.data.createdAt
         && isValidRoboRaid(incoming());
       allow delete: if isValidId(raidId);
+
+      // Shared 3D Boss Raid waiting lobby avatar presence (position, animation, emote, bubble)
+      match /presence/{studentId} {
+        function isValidPresenceAvatar(av) {
+          return av is map
+            && av.keys().hasOnly(['nickname', 'skinColor', 'shirtColor', 'pantsColor', 'face', 'hat', 'weapon', 'backItem', 'pet'])
+            && isOptionalBoundedString(av, 'nickname', 64)
+            && isOptionalBoundedString(av, 'skinColor', 32)
+            && isOptionalBoundedString(av, 'shirtColor', 32)
+            && isOptionalBoundedString(av, 'pantsColor', 32)
+            && isOptionalBoundedString(av, 'face', 32)
+            && isOptionalBoundedString(av, 'hat', 32)
+            && isOptionalBoundedString(av, 'weapon', 32)
+            && isOptionalBoundedString(av, 'backItem', 32)
+            && isOptionalBoundedString(av, 'pet', 32);
+        }
+
+        function isValidRaidPresence(data) {
+          return data.keys().hasAll(['studentId', 'name', 'classCode', 'x', 'z', 'updatedAt'])
+            && data.keys().hasOnly(['studentId', 'name', 'nickname', 'classCode', 'avatar', 'x', 'z', 'rotY', 'action', 'emote', 'emoteAt', 'bubbleText', 'bubbleAt', 'updatedAt'])
+            && data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128
+            && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+            && isOptionalBoundedString(data, 'nickname', 64)
+            && data.classCode is string && data.classCode.size() <= 32
+            && (!('avatar' in data) || isValidPresenceAvatar(data.avatar))
+            && data.x is number && data.x >= -50 && data.x <= 50
+            && data.z is number && data.z >= -50 && data.z <= 50
+            && isOptionalBoundedNumber(data, 'rotY', -100, 100)
+            && (!('action' in data) || (data.action is string && (data.action in ['idle', 'walk', 'jump', 'celebrate', 'attack'])))
+            && isOptionalBoundedString(data, 'emote', 16)
+            && isOptionalBoundedNumber(data, 'emoteAt', 0, 9999999999999)
+            && isOptionalBoundedString(data, 'bubbleText', 140)
+            && isOptionalBoundedNumber(data, 'bubbleAt', 0, 9999999999999)
+            && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+        }
+
+        allow read: if true;
+        allow create: if isValidId(raidId)
+          && isValidId(studentId)
+          && incoming().studentId == studentId
+          && isValidRaidPresence(incoming());
+        allow update: if isValidId(raidId)
+          && isValidId(studentId)
+          && incoming().studentId == studentId
+          && incoming().studentId == resource.data.studentId
+          && isValidRaidPresence(incoming());
+        allow delete: if isValidId(studentId);
+      }
+
+      // Live classroom lobby chat stream (students & teacher; immutable after create)
+      match /messages/{msgId} {
+        function isValidRaidMessage(data) {
+          return data.keys().hasAll(['id', 'senderId', 'senderName', 'role', 'text', 'createdAt'])
+            && data.keys().hasOnly(['id', 'senderId', 'senderName', 'nickname', 'classCode', 'role', 'text', 'emote', 'createdAt'])
+            && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+            && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
+            && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+            && isOptionalBoundedString(data, 'nickname', 64)
+            && isOptionalBoundedString(data, 'classCode', 32)
+            && data.role is string && (data.role in ['student', 'teacher'])
+            && data.text is string && data.text.size() >= 1 && data.text.size() <= 140
+            && isOptionalBoundedString(data, 'emote', 16)
+            && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64;
+        }
+
+        allow read: if true;
+        allow create: if isValidId(raidId)
+          && isValidId(msgId)
+          && incoming().id == msgId
+          && isValidRaidMessage(incoming());
+        allow update: if false;
+        allow delete: if isValidId(msgId);
+      }
     }
   }
 }

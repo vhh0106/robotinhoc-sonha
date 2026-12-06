@@ -850,7 +850,143 @@ export async function updateRaidStatusRealtime(raidId, status) {
 }
 
 export async function deleteRaidRoomRealtime(raidId) {
+  // Clean up lobby presence & chat subcollections before deleting the room doc
+  try {
+    const [presSnap, msgSnap] = await Promise.all([
+      getDocsFromServer(collection(db, 'robo_raids', raidId, 'presence')),
+      getDocsFromServer(collection(db, 'robo_raids', raidId, 'messages')),
+    ]);
+    const docsToDelete = [...presSnap.docs, ...msgSnap.docs];
+    for (let i = 0; i < docsToDelete.length; i += 200) {
+      const batch = writeBatch(db);
+      docsToDelete.slice(i, i + 200).forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+  } catch (err) {
+    console.warn('Subcollection cleanup note:', err?.message);
+  }
   await deleteDoc(doc(db, 'robo_raids', raidId));
+}
+
+// -------------------------------------------------------------------------
+// SHARED 3D BOSS RAID WAITING LOBBY: PRESENCE & REALTIME CHAT SUBCOLLECTIONS
+// -------------------------------------------------------------------------
+
+const BLOCKED_WORDS = [
+  'địt', 'đụ', 'lồn', 'cặc', 'đéo', 'buồi', 'vãi lồn', 'vcl', 'vl', 'dm', 'đm', 'đmm',
+  'ngu', 'óc chó', 'chó chết', 'súc vật', 'mất dạy', 'fuck', 'shit', 'bitch', 'asshole',
+];
+
+export function sanitizeLobbyChatText(raw) {
+  let clean = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!clean) return '';
+  BLOCKED_WORDS.forEach((word) => {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(^|\\s)${escaped}(?=\\s|$|[!?.,])`, 'gi');
+    clean = clean.replace(re, '$1***');
+  });
+  return clean;
+}
+
+export function subscribeRaidPresence(raidId, onData, onError) {
+  if (!raidId) return () => {};
+  return onSnapshot(
+    collection(db, 'robo_raids', raidId, 'presence'),
+    { includeMetadataChanges: false },
+    (snap) => {
+      const list = snap.docs.map((d) => ({ studentId: d.id, ...d.data() }));
+      onData(list);
+    },
+    (err) => {
+      console.error('subscribeRaidPresence error:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeRaidMessages(raidId, onData, onError) {
+  if (!raidId) return () => {};
+  return onSnapshot(
+    collection(db, 'robo_raids', raidId, 'messages'),
+    { includeMetadataChanges: false },
+    (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
+        .slice(-60);
+      onData(list);
+    },
+    (err) => {
+      console.error('subscribeRaidMessages error:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export async function upsertRaidPresenceRealtime(raidId, student, state = {}) {
+  if (!raidId || !student?.id) return;
+  const av = student.avatar || DEFAULT_AVATAR;
+  const payload = {
+    studentId: student.id,
+    name: String(student.fullName || 'Học sinh').slice(0, 100),
+    nickname: String(av.nickname || student.fullName || 'Chiến Binh').slice(0, 64),
+    classCode: String(student.classCode || student.className || '3A').slice(0, 32),
+    avatar: {
+      nickname: String(av.nickname || student.fullName || 'Chiến Binh').slice(0, 64),
+      skinColor: String(av.skinColor || DEFAULT_AVATAR.skinColor).slice(0, 32),
+      shirtColor: String(av.shirtColor || DEFAULT_AVATAR.shirtColor).slice(0, 32),
+      pantsColor: String(av.pantsColor || DEFAULT_AVATAR.pantsColor).slice(0, 32),
+      face: String(av.face || DEFAULT_AVATAR.face).slice(0, 32),
+      hat: String(av.hat || DEFAULT_AVATAR.hat).slice(0, 32),
+      weapon: String(av.weapon || DEFAULT_AVATAR.weapon).slice(0, 32),
+      backItem: String(av.backItem || 'none').slice(0, 32),
+      pet: String(av.pet || 'none').slice(0, 32),
+    },
+    x: Math.max(-20, Math.min(20, Number(state.x) || 0)),
+    z: Math.max(-16, Math.min(18, Number(state.z) || 0)),
+    rotY: Math.max(-50, Math.min(50, Number(state.rotY) || 0)),
+    action: ['idle', 'walk', 'jump', 'celebrate', 'attack'].includes(state.action)
+      ? state.action
+      : 'idle',
+    emote: String(state.emote || '').slice(0, 16),
+    emoteAt: Math.max(0, Math.round(Number(state.emoteAt) || 0)),
+    bubbleText: String(state.bubbleText || '').slice(0, 120),
+    bubbleAt: Math.max(0, Math.round(Number(state.bubbleAt) || 0)),
+    updatedAt: new Date().toISOString(),
+  };
+
+  await setDoc(doc(db, 'robo_raids', raidId, 'presence', student.id), payload);
+}
+
+export async function removeRaidPresenceRealtime(raidId, studentId) {
+  if (!raidId || !studentId) return;
+  await deleteDoc(doc(db, 'robo_raids', raidId, 'presence', studentId)).catch(() => {});
+}
+
+export async function sendRaidMessageRealtime(raidId, sender, text, emote = '') {
+  const cleanText = sanitizeLobbyChatText(text);
+  if (!raidId || !cleanText) return null;
+
+  const isTeacher = sender?.role === 'teacher';
+  const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const payload = {
+    id: msgId,
+    senderId: String(sender?.id || sender?.username || 'guest').slice(0, 128),
+    senderName: String(sender?.fullName || 'Người chơi').slice(0, 100),
+    nickname: String(
+      isTeacher
+        ? `Thầy/Cô ${sender?.fullName || 'Giáo viên'}`
+        : sender?.avatar?.nickname || sender?.fullName || 'Chiến Binh'
+    ).slice(0, 64),
+    classCode: String(isTeacher ? 'Giáo viên' : sender?.classCode || sender?.className || '').slice(0, 32),
+    role: isTeacher ? 'teacher' : 'student',
+    text: cleanText,
+    emote: String(emote || '').slice(0, 16),
+    createdAt: new Date().toISOString(),
+  };
+
+  await setDoc(doc(db, 'robo_raids', raidId, 'messages', msgId), payload);
+  return payload;
 }
 
 export async function joinRaidRealtime(raidId, student) {

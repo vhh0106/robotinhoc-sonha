@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import BossPreview3D from './BossPreview3D';
+import BossRaidLobby3D from './BossRaidLobby3D';
 import {
   createRaidRoomRealtime,
   deleteRaidRoomRealtime,
@@ -314,7 +315,10 @@ export default function BossRaidTeacher({ user, raids = [], questions = [], clas
             </div>
           </div>
 
-          {/* 3-Column Projector Body: 3D Boss | Live Hit Feed | MVP Damage */}
+          {/* Projector Body: Live 3D Shared Waiting Lobby while waiting, or 3-Column Boss Battle while active/victory */}
+          {activeRaid.status === 'waiting' ? (
+            <BossRaidLobby3D raid={activeRaid} user={user} isSpectator={true} height={430} />
+          ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             <div className="lg:col-span-5 bg-slate-950/50 rounded-2xl border border-white/10 p-4 flex flex-col items-center justify-center">
               <BossPreview3D
@@ -394,6 +398,7 @@ export default function BossRaidTeacher({ user, raids = [], questions = [], clas
               </div>
             </div>
           </div>
+          )}
         </div>
       )}
 

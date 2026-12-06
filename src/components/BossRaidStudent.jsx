@@ -13,6 +13,7 @@ import {
   Clock,
 } from 'lucide-react';
 import BossPreview3D from './BossPreview3D';
+import BossRaidLobby3D from './BossRaidLobby3D';
 import {
   claimRaidRewardRealtime,
   joinRaidRealtime,
@@ -382,6 +383,21 @@ export default function BossRaidStudent({ user, raids = [], questions = [] }) {
         </div>
       </div>
 
+      {/* FULL-WIDTH 3D MULTIPLAYER WAITING LOBBY */}
+      {activeRaid.status === 'waiting' ? (
+        <div className="space-y-3">
+          <div className="rounded-2xl bg-sky-500/15 border border-sky-400/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-sky-200">
+            <span className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-yellow-300 animate-spin" />
+              Em đã vào Sảnh Chờ Chung 3D! Dùng phím WASD / mũi tên để chạy nhảy, vẫy tay & trò chuyện cùng các bạn trong lúc chờ thầy/cô bấm Bắt Đầu!
+            </span>
+            <span className="text-yellow-300 font-black">
+              Kéo chuột xoay góc nhìn 360° • Phím Space để Nhảy
+            </span>
+          </div>
+          <BossRaidLobby3D raid={activeRaid} user={user} isSpectator={false} height={470} />
+        </div>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: 3D Boss + Live Feed + MVP */}
         <div className="lg:col-span-4 space-y-4">
@@ -430,29 +446,8 @@ export default function BossRaidStudent({ user, raids = [], questions = [] }) {
           </div>
         </div>
 
-        {/* Right: Waiting / Active Question / Victory */}
+        {/* Right: Active Question / Victory */}
         <div className="lg:col-span-8">
-          {activeRaid.status === 'waiting' && (
-            <div className="rounded-3xl bg-slate-900/90 border-2 border-sky-400/40 p-8 text-center space-y-4 blox-card">
-              <Clock className="w-14 h-14 text-sky-400 mx-auto animate-spin" />
-              <h3 className="text-2xl font-black text-white">
-                Em đã vào phòng thành công! Đang chờ thầy/cô bấm Bắt đầu...
-              </h3>
-              <p className="text-slate-300 text-sm font-semibold">
-                Hiện có <strong className="text-yellow-300">{playersList.length} chiến binh</strong> đã sẵn sàng. Ngay khi thầy/cô bắt đầu, câu hỏi sẽ tự động hiện lên!
-              </p>
-              <div className="flex flex-wrap justify-center gap-2 pt-2">
-                {playersList.map((p) => (
-                  <span
-                    key={p.studentId}
-                    className="px-3 py-1.5 rounded-xl bg-slate-800 border border-white/10 text-xs font-bold text-sky-200"
-                  >
-                    🎮 {p.name} ({p.classCode})
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
 
           {activeRaid.status === 'active' && currentQuestion && (
             <div className="rounded-3xl bg-slate-900/95 border-2 border-amber-400/50 p-5 md:p-6 space-y-4 blox-card">
@@ -587,6 +582,7 @@ export default function BossRaidStudent({ user, raids = [], questions = [] }) {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }
