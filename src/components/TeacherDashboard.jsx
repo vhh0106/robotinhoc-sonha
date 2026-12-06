@@ -35,9 +35,11 @@ import {
 } from 'recharts';
 import AvatarBadge from './AvatarBadge';
 import BossRaidTeacher from './BossRaidTeacher';
+import BulkQuestionModal from './BulkQuestionModal';
 import {
   awardBonusPointsRealtime,
   bulkCreateStudentsInFirestore,
+  bulkSaveQuestionsRealtime,
   computeAnalytics,
   computeClassLeaderboard,
   computeLeaderboard,
@@ -97,6 +99,7 @@ export default function TeacherDashboard({
   const [bulkModal, setBulkModal] = useState(false);
   const [bulkText, setBulkText] = useState('Nguyễn Minh Quân, 3A, Nam\nTrần Bảo Ngọc, 4A, Nữ\nLê Hoàng Nam, 5A, Nam');
   const [questionModal, setQuestionModal] = useState(null);
+  const [bulkQuestionModal, setBulkQuestionModal] = useState(false);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -241,6 +244,16 @@ export default function TeacherDashboard({
       showToast('Đã xóa câu hỏi realtime!');
     } catch (err) {
       alert('Lỗi xóa: ' + err.message);
+    }
+  };
+
+  const handleBulkSaveQuestions = async (items) => {
+    setBusy(true);
+    try {
+      const created = await bulkSaveQuestionsRealtime(items);
+      showToast(`🚀 Đã thêm hàng loạt ${created.length} câu hỏi realtime lên Firebase!`);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -830,6 +843,12 @@ export default function TeacherDashboard({
                     <Database className="w-4 h-4" /> Nạp 282 câu SGK lên Firestore
                   </button>
                 )}
+                <button
+                  onClick={() => setBulkQuestionModal(true)}
+                  className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm flex items-center gap-2 cursor-pointer shadow-sm"
+                >
+                  <Upload className="w-4 h-4" /> Nhập nhanh nhiều câu hỏi
+                </button>
                 <button
                   onClick={() => {
                     const defaultSubj = qSubjectFilter === 'all' ? 'tin-hoc' : qSubjectFilter;
@@ -1571,6 +1590,18 @@ export default function TeacherDashboard({
             </div>
           </div>
         </div>
+      )}
+
+      {/* ==================== MODAL: BULK IMPORT QUESTIONS ==================== */}
+      {bulkQuestionModal && (
+        <BulkQuestionModal
+          lessons={lessons}
+          topicsBySubject={topicsBySubject}
+          defaultSubject={qSubjectFilter === 'all' ? 'tin-hoc' : qSubjectFilter}
+          defaultGrade={qGradeFilter === 'all' ? 3 : Number(qGradeFilter)}
+          onSaveBulk={handleBulkSaveQuestions}
+          onClose={() => setBulkQuestionModal(false)}
+        />
       )}
 
       {/* ==================== MODAL: CREATE/EDIT QUESTION ==================== */}

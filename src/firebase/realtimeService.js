@@ -1300,6 +1300,70 @@ export async function saveQuestionRealtime(mode, data) {
   return payload;
 }
 
+export async function bulkSaveQuestionsRealtime(items = []) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const now = new Date().toISOString();
+  const baseTs = Date.now();
+  const created = [];
+
+  const CHUNK = 150;
+  for (let i = 0; i < items.length; i += CHUNK) {
+    const batch = writeBatch(db);
+    const slice = items.slice(i, i + CHUNK);
+    slice.forEach((data, offset) => {
+      const subject = data.subject === 'cong-nghe' ? 'cong-nghe' : 'tin-hoc';
+      const grade = [3, 4, 5].includes(Number(data.grade)) ? Number(data.grade) : 3;
+      const lessonId =
+        String(data.lessonId || `${subject === 'cong-nghe' ? 'cn' : 'th'}${grade}-adv`).slice(0, 64);
+      const matchedLesson = ALL_LESSONS.find((l) => l.id === lessonId);
+      const topic = String(
+        data.topic || matchedLesson?.topic || TOPICS_BY_SUBJECT[subject]?.[0] || TOPICS[0] || 'Tổng hợp'
+      ).slice(0, 200);
+      const lessonName = String(
+        data.lessonName || matchedLesson?.title || (data.isAdvanced ? `Nâng cao Lớp ${grade}` : 'Tổng hợp')
+      ).slice(0, 200);
+      const difficulty = ['Dễ', 'Trung bình', 'Khó'].includes(data.difficulty)
+        ? data.difficulty
+        : 'Dễ';
+      const cleanOptions = (data.options || [])
+        .map((o) => String(o || '').trim().slice(0, 500))
+        .filter(Boolean)
+        .slice(0, 6);
+      const cleanQuestion = String(data.question || '').trim().slice(0, 1000);
+      if (!cleanQuestion || cleanOptions.length < 2) return;
+
+      const idx = i + offset;
+      const id = `q_${baseTs}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+      const correctIndex = Math.min(
+        cleanOptions.length - 1,
+        Math.max(0, Math.round(Number(data.correctIndex) || 0))
+      );
+
+      const payload = {
+        id,
+        subject,
+        grade,
+        topic,
+        lessonId,
+        lessonName,
+        difficulty,
+        isAdvanced: Boolean(data.isAdvanced) || difficulty === 'Khó',
+        question: cleanQuestion,
+        options: cleanOptions,
+        correctIndex,
+        explanation: String(data.explanation || '').trim().slice(0, 1000),
+        points: Math.min(1000, Math.max(10, Math.round(Number(data.points) || 100))),
+        createdAt: now,
+        updatedAt: now,
+      };
+      batch.set(doc(db, 'robo_questions', id), payload);
+      created.push(payload);
+    });
+    await batch.commit();
+  }
+  return created;
+}
+
 export async function deleteQuestionRealtime(questionId) {
   await deleteDoc(doc(db, 'robo_questions', questionId));
 }
