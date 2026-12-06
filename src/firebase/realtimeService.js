@@ -849,6 +849,16 @@ export async function updateRaidStatusRealtime(raidId, status) {
   });
 }
 
+export async function updateRaidQuestionsRealtime(raidId, questionIds) {
+  const cleanIds = Array.isArray(questionIds)
+    ? [...new Set(questionIds.map((id) => String(id)))].slice(0, 100)
+    : [];
+  await updateDoc(doc(db, 'robo_raids', raidId), {
+    questionIds: cleanIds,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
 export async function deleteRaidRoomRealtime(raidId) {
   // Clean up lobby presence & chat subcollections before deleting the room doc
   try {

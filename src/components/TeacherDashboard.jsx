@@ -1196,6 +1196,7 @@ export default function TeacherDashboard({
             user={user}
             raids={raids}
             questions={questions}
+            lessons={lessons}
             classList={classList}
             onToast={showToast}
           />
