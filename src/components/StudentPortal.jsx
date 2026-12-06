@@ -22,7 +22,6 @@ import {
   Gift,
   Users,
   ClipboardList,
-  Gamepad2,
   Flag,
   Music,
 } from 'lucide-react';
@@ -32,7 +31,6 @@ import AvatarCreator from './AvatarCreator';
 import RobloxGame3D from './RobloxGame3D';
 import BossRaidStudent from './BossRaidStudent';
 import StudentAssignmentsAndReview from './StudentAssignmentsAndReview';
-import PracticeMinigames from './PracticeMinigames';
 import { TeamBattleStudent } from './TeamBattlePanel';
 import {
   QuestsAndBadgesPanel,
@@ -535,7 +533,6 @@ export default function StudentPortal({
             {[
               { id: 'lobby', label: 'Bản đồ Ải', icon: Swords },
               { id: 'assignments', label: 'Bài tập & Ôn lỗi', icon: ClipboardList, badge: pendingAssignmentsCount },
-              { id: 'practice', label: 'Thực hành', icon: Gamepad2 },
               { id: 'shop', label: 'Cửa hàng & Pet', icon: ShoppingBag },
               { id: 'quests', label: 'Nhiệm vụ & Cúp 3D', icon: Gift, badge: claimableQuests },
               { id: 'raid', label: 'Đấu Trùm Lớp', icon: Flame, badge: openRaidsCount, pulse: openRaidsCount > 0 },
@@ -854,9 +851,6 @@ export default function StudentPortal({
             questions={questions}
           />
         )}
-
-        {/* PRACTICE MINIGAMES: TYPING RACE & DRAG-DROP (GÓI 6) */}
-        {view === 'practice' && <PracticeMinigames user={user} />}
 
         {/* SHOP & PETS 3D */}
         {view === 'shop' && <ShopPanel user={user} />}
