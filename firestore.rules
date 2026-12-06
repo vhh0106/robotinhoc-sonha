@@ -13,11 +13,12 @@
 //   collections (`test/connection`, `assignments`, `students`, `classes`,
 //   `results`, `achievements`, `teachers`, `feedbacks`) are preserved 100%
 //   intact to guarantee zero breaking changes.
-//   The four game collections (`robo_profiles`, `robo_questions`,
-//   `robo_attempts`, `robo_raids`) match this authentication model while
-//   enforcing strict schema (`hasAll` / `hasOnly`), CEL type safety, enum
-//   values, numeric range bounds, ID/timestamp immutability, and
-//   string/list/map size limits.
+//   The game collections (`robo_profiles`, `robo_questions`, `robo_attempts`,
+//   `robo_raids` + `presence` + `messages`, `robo_assignments`,
+//   `robo_submissions`, `robo_team_battles`, `robo_duels`) match this
+//   authentication model while enforcing strict schema (`hasAll` / `hasOnly`),
+//   CEL type safety, enum values, numeric range bounds, ID/timestamp
+//   immutability, and string/list/map size limits.
 //
 // Existing Collections (Preserved Intact):
 //   - test/connection: Health-check document (read-only)
@@ -40,12 +41,14 @@
 //   - grade: number (optional, 1..12)
 //   - avatarCreated: bool (required)
 //   - avatar: map (required, allowed keys: nickname, skinColor, shirtColor,
-//       pantsColor, face, hat, weapon, backItem, pet; all bounded strings)
+//       pantsColor, face, hat, weapon, backItem, pet [all bounded strings],
+//       petLevel [optional number 1..3])
 //   - stats: map (required, allowed keys: totalScore, coins, xp, level, stars,
 //       monstersDefeated [all numbers >= 0 with upper bounds],
 //       stagesCompleted [list <= 200])
 //   - inventory: map (optional, allowed keys: pets [list <= 30],
-//       backItems [list <= 30], consumables [map <= 20])
+//       backItems [list <= 30], consumables [map <= 20],
+//       petXp [optional number 0..1000000])
 //   - engagement: map (optional, allowed keys: streakCount [number 0..3650],
 //       lastActiveDate [string <= 32], dailyDate [string <= 32],
 //       dailyProgress [map <= 30], badges [list <= 50])
@@ -63,6 +66,7 @@
 //   - difficulty: string (required, in ['Dễ', 'Trung bình', 'Khó'])
 //   - isAdvanced: bool (optional)
 //   - question: string (required, 1..1000 chars)
+//   - imageUrl: string (optional, <= 200000 chars, HTTPS URL or compressed JPEG data URI)
 //   - options: list (required, 2..6 strings, each 1..500 chars)
 //   - correctIndex: int (required, 0 <= correctIndex < options.size())
 //   - explanation: string (optional, <= 1000 chars)
@@ -125,7 +129,8 @@
 //   - nickname: string (optional, <= 64 chars)
 //   - classCode: string (required, <= 32 chars)
 //   - avatar: map (optional, allowed keys: nickname [<= 64], skinColor,
-//       shirtColor, pantsColor, face, hat, weapon, backItem, pet [all <= 32])
+//       shirtColor, pantsColor, face, hat, weapon, backItem, pet [all <= 32],
+//       petLevel [optional number 1..3])
 //   - x: number (required, -50..50)
 //   - z: number (required, -50..50)
 //   - rotY: number (optional, -100..100)
@@ -148,6 +153,79 @@
 //   - text: string (required, 1..140 chars)
 //   - emote: string (optional, <= 16 chars)
 //   - createdAt: string (required, 1..64 chars, ISO 8601)
+//
+// Collection: robo_assignments
+// Document ID: {assignId} (Timed homework / 15-min quizzes)
+// Fields:
+//   - id: string (required, 1..128 chars, equals doc ID, immutable)
+//   - title: string (required, 1..200 chars)
+//   - description: string (optional, <= 500 chars)
+//   - hostName: string (required, 1..100 chars)
+//   - classFilter: string (required, 1..32 chars)
+//   - subject: string (required, in ['all', 'tin-hoc', 'cong-nghe'])
+//   - grade: int (required, in [0, 3, 4, 5])
+//   - durationMinutes: number (required, 1..180)
+//   - dueDate: string (optional, <= 64 chars)
+//   - status: string (required, in ['open', 'closed'])
+//   - showAnswersAfterSubmit: bool (optional)
+//   - questionIds: list (required, 1..100 items)
+//   - createdAt: string (required, 1..64 chars, ISO 8601, immutable)
+//   - updatedAt: string (required, 1..64 chars, ISO 8601)
+//
+// Collection: robo_submissions
+// Document ID: {subId} (Student timed exam submissions; immutable after create)
+// Fields:
+//   - id: string (required, 1..128 chars, equals doc ID)
+//   - assignmentId: string (required, 1..128 chars)
+//   - assignmentTitle: string (required, 1..200 chars)
+//   - studentId: string (required, 1..128 chars)
+//   - studentName: string (required, 1..100 chars)
+//   - classCode: string (required, <= 32 chars)
+//   - score10: number (required, 0..10)
+//   - correctCount: number (required, 0..200, <= totalQuestions)
+//   - totalQuestions: number (required, 0..200)
+//   - durationSeconds: number (optional, 0..86400)
+//   - evaluation: string (optional, <= 64 chars)
+//   - answers: list (optional, <= 100 items)
+//   - submittedAt: string (required, 1..64 chars, ISO 8601)
+//
+// Collection: robo_team_battles
+// Document ID: {battleId} (Realtime 4-team tug-of-war / race rooms)
+// Fields:
+//   - id: string (required, 1..128 chars, equals doc ID, immutable)
+//   - code: string (required, 3..12 chars)
+//   - title: string (required, 1..150 chars)
+//   - hostName: string (required, 1..100 chars)
+//   - subject: string (required, in ['all', 'tin-hoc', 'cong-nghe'])
+//   - grade: int (required, in [0, 3, 4, 5])
+//   - classFilter: string (optional, <= 32 chars)
+//   - teamCount: int (required, in [2, 3, 4])
+//   - targetScore: number (required, 100..50000)
+//   - status: string (required, in ['waiting', 'active', 'finished'])
+//   - questionIds: list (optional, <= 100 items)
+//   - teams: map (optional, <= 8 entries)
+//   - players: map (optional, <= 200 entries)
+//   - winnerTeamId: string (optional, <= 32 chars)
+//   - createdAt: string (required, 1..64 chars, ISO 8601, immutable)
+//   - updatedAt: string (required, 1..64 chars, ISO 8601)
+//
+// Collection: robo_duels
+// Document ID: {duelId} (Fast 1v1 speed duels in lobby)
+// Fields:
+//   - id: string (required, 1..128 chars, equals doc ID, immutable)
+//   - raidId: string (optional, <= 128 chars)
+//   - challengerId: string (required, 1..128 chars, immutable)
+//   - challengerName: string (required, 1..100 chars)
+//   - challengerClass: string (optional, <= 32 chars)
+//   - opponentId: string (required, 1..128 chars, immutable)
+//   - opponentName: string (required, 1..100 chars)
+//   - opponentClass: string (optional, <= 32 chars)
+//   - status: string (required, in ['pending', 'active', 'finished', 'declined'])
+//   - questionIds: list (required, 1..20 items)
+//   - scores: map (optional, <= 4 entries)
+//   - winnerId: string (optional, <= 128 chars)
+//   - createdAt: string (required, 1..64 chars, ISO 8601, immutable)
+//   - updatedAt: string (required, 1..64 chars, ISO 8601)
 //
 // ===============================================================
 
@@ -331,7 +409,7 @@ service cloud.firestore {
     match /robo_profiles/{studentId} {
       function isValidAvatar(av) {
         return av is map
-          && av.keys().hasOnly(['nickname', 'skinColor', 'shirtColor', 'pantsColor', 'face', 'hat', 'weapon', 'backItem', 'pet'])
+          && av.keys().hasOnly(['nickname', 'skinColor', 'shirtColor', 'pantsColor', 'face', 'hat', 'weapon', 'backItem', 'pet', 'petLevel'])
           && isOptionalBoundedString(av, 'nickname', 64)
           && isOptionalBoundedString(av, 'skinColor', 32)
           && isOptionalBoundedString(av, 'shirtColor', 32)
@@ -340,7 +418,8 @@ service cloud.firestore {
           && isOptionalBoundedString(av, 'hat', 32)
           && isOptionalBoundedString(av, 'weapon', 32)
           && isOptionalBoundedString(av, 'backItem', 32)
-          && isOptionalBoundedString(av, 'pet', 32);
+          && isOptionalBoundedString(av, 'pet', 32)
+          && isOptionalBoundedNumber(av, 'petLevel', 1, 3);
       }
 
       function isValidRoboStats(st) {
@@ -357,10 +436,11 @@ service cloud.firestore {
 
       function isValidRoboInventory(inv) {
         return inv is map
-          && inv.keys().hasOnly(['pets', 'backItems', 'consumables'])
+          && inv.keys().hasOnly(['pets', 'backItems', 'consumables', 'petXp'])
           && (!('pets' in inv) || (inv.pets is list && inv.pets.size() <= 30))
           && (!('backItems' in inv) || (inv.backItems is list && inv.backItems.size() <= 30))
-          && (!('consumables' in inv) || (inv.consumables is map && inv.consumables.size() <= 20));
+          && (!('consumables' in inv) || (inv.consumables is map && inv.consumables.size() <= 20))
+          && isOptionalBoundedNumber(inv, 'petXp', 0, 1000000);
       }
 
       function isValidRoboEngagement(eng) {
@@ -418,7 +498,7 @@ service cloud.firestore {
 
       function isValidRoboQuestion(data) {
         return data.keys().hasAll(['id', 'subject', 'grade', 'topic', 'lessonId', 'difficulty', 'question', 'options', 'correctIndex', 'points'])
-          && data.keys().hasOnly(['id', 'subject', 'grade', 'topic', 'lessonId', 'lessonName', 'difficulty', 'isAdvanced', 'question', 'options', 'correctIndex', 'explanation', 'points', 'createdAt', 'updatedAt'])
+          && data.keys().hasOnly(['id', 'subject', 'grade', 'topic', 'lessonId', 'lessonName', 'difficulty', 'isAdvanced', 'question', 'imageUrl', 'options', 'correctIndex', 'explanation', 'points', 'createdAt', 'updatedAt'])
           && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
           && data.subject is string && (data.subject in ['tin-hoc', 'cong-nghe'])
           && data.grade is int && (data.grade in [3, 4, 5])
@@ -428,6 +508,7 @@ service cloud.firestore {
           && data.difficulty is string && (data.difficulty in ['Dễ', 'Trung bình', 'Khó'])
           && (!('isAdvanced' in data) || (data.isAdvanced is bool))
           && data.question is string && data.question.size() >= 1 && data.question.size() <= 1000
+          && isOptionalBoundedString(data, 'imageUrl', 200000)
           && isValidOptionsList(data.options)
           && data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex < data.options.size()
           && isOptionalBoundedString(data, 'explanation', 1000)
@@ -522,7 +603,7 @@ service cloud.firestore {
       match /presence/{studentId} {
         function isValidPresenceAvatar(av) {
           return av is map
-            && av.keys().hasOnly(['nickname', 'skinColor', 'shirtColor', 'pantsColor', 'face', 'hat', 'weapon', 'backItem', 'pet'])
+            && av.keys().hasOnly(['nickname', 'skinColor', 'shirtColor', 'pantsColor', 'face', 'hat', 'weapon', 'backItem', 'pet', 'petLevel'])
             && isOptionalBoundedString(av, 'nickname', 64)
             && isOptionalBoundedString(av, 'skinColor', 32)
             && isOptionalBoundedString(av, 'shirtColor', 32)
@@ -531,7 +612,8 @@ service cloud.firestore {
             && isOptionalBoundedString(av, 'hat', 32)
             && isOptionalBoundedString(av, 'weapon', 32)
             && isOptionalBoundedString(av, 'backItem', 32)
-            && isOptionalBoundedString(av, 'pet', 32);
+            && isOptionalBoundedString(av, 'pet', 32)
+            && isOptionalBoundedNumber(av, 'petLevel', 1, 3);
         }
 
         function isValidRaidPresence(data) {
@@ -590,6 +672,134 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isValidId(msgId);
       }
+    }
+
+    // Timed Homework / 15-minute Quizzes (Gói 5)
+    match /robo_assignments/{assignId} {
+      function isValidRoboAssignment(data) {
+        return data.keys().hasAll(['id', 'title', 'hostName', 'classFilter', 'subject', 'grade', 'durationMinutes', 'status', 'questionIds', 'createdAt', 'updatedAt'])
+          && data.keys().hasOnly(['id', 'title', 'description', 'hostName', 'classFilter', 'subject', 'grade', 'durationMinutes', 'dueDate', 'status', 'showAnswersAfterSubmit', 'questionIds', 'createdAt', 'updatedAt'])
+          && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+          && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+          && isOptionalBoundedString(data, 'description', 500)
+          && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 100
+          && data.classFilter is string && data.classFilter.size() >= 1 && data.classFilter.size() <= 32
+          && data.subject is string && (data.subject in ['all', 'tin-hoc', 'cong-nghe'])
+          && data.grade is int && (data.grade in [0, 3, 4, 5])
+          && data.durationMinutes is number && data.durationMinutes >= 1 && data.durationMinutes <= 180
+          && isOptionalBoundedString(data, 'dueDate', 64)
+          && data.status is string && (data.status in ['open', 'closed'])
+          && (!('showAnswersAfterSubmit' in data) || (data.showAnswersAfterSubmit is bool))
+          && data.questionIds is list && data.questionIds.size() >= 1 && data.questionIds.size() <= 100
+          && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+          && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+      }
+
+      allow read: if true;
+      allow create: if isValidId(assignId)
+        && incoming().id == assignId
+        && isValidRoboAssignment(incoming());
+      allow update: if isValidId(assignId)
+        && incoming().id == resource.data.id
+        && incoming().createdAt == resource.data.createdAt
+        && isValidRoboAssignment(incoming());
+      allow delete: if isValidId(assignId);
+    }
+
+    // Student Timed Exam Submissions (Gói 5; immutable after create)
+    match /robo_submissions/{subId} {
+      function isValidRoboSubmission(data) {
+        return data.keys().hasAll(['id', 'assignmentId', 'assignmentTitle', 'studentId', 'studentName', 'classCode', 'score10', 'correctCount', 'totalQuestions', 'submittedAt'])
+          && data.keys().hasOnly(['id', 'assignmentId', 'assignmentTitle', 'studentId', 'studentName', 'classCode', 'score10', 'correctCount', 'totalQuestions', 'durationSeconds', 'evaluation', 'answers', 'submittedAt'])
+          && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+          && data.assignmentId is string && data.assignmentId.size() >= 1 && data.assignmentId.size() <= 128
+          && data.assignmentTitle is string && data.assignmentTitle.size() >= 1 && data.assignmentTitle.size() <= 200
+          && data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128
+          && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100
+          && data.classCode is string && data.classCode.size() <= 32
+          && data.score10 is number && data.score10 >= 0 && data.score10 <= 10
+          && data.totalQuestions is number && data.totalQuestions >= 0 && data.totalQuestions <= 200
+          && data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 200 && data.correctCount <= data.totalQuestions
+          && isOptionalBoundedNumber(data, 'durationSeconds', 0, 86400)
+          && isOptionalBoundedString(data, 'evaluation', 64)
+          && (!('answers' in data) || (data.answers is list && data.answers.size() <= 100))
+          && data.submittedAt is string && data.submittedAt.size() >= 1 && data.submittedAt.size() <= 64;
+      }
+
+      allow read: if true;
+      allow create: if isValidId(subId)
+        && incoming().id == subId
+        && isValidRoboSubmission(incoming());
+      allow update: if false;
+      allow delete: if isValidId(subId);
+    }
+
+    // Realtime 4-Team Tug-of-War / Race Rooms (Gói 7)
+    match /robo_team_battles/{battleId} {
+      function isValidRoboTeamBattle(data) {
+        return data.keys().hasAll(['id', 'code', 'title', 'hostName', 'subject', 'grade', 'teamCount', 'targetScore', 'status', 'createdAt', 'updatedAt'])
+          && data.keys().hasOnly(['id', 'code', 'title', 'hostName', 'subject', 'grade', 'classFilter', 'teamCount', 'targetScore', 'status', 'questionIds', 'teams', 'players', 'winnerTeamId', 'createdAt', 'updatedAt'])
+          && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+          && data.code is string && data.code.size() >= 3 && data.code.size() <= 12
+          && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
+          && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 100
+          && data.subject is string && (data.subject in ['all', 'tin-hoc', 'cong-nghe'])
+          && data.grade is int && (data.grade in [0, 3, 4, 5])
+          && isOptionalBoundedString(data, 'classFilter', 32)
+          && data.teamCount is int && (data.teamCount in [2, 3, 4])
+          && data.targetScore is number && data.targetScore >= 100 && data.targetScore <= 50000
+          && data.status is string && (data.status in ['waiting', 'active', 'finished'])
+          && (!('questionIds' in data) || (data.questionIds is list && data.questionIds.size() <= 100))
+          && (!('teams' in data) || (data.teams is map && data.teams.size() <= 8))
+          && (!('players' in data) || (data.players is map && data.players.size() <= 200))
+          && isOptionalBoundedString(data, 'winnerTeamId', 32)
+          && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+          && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+      }
+
+      allow read: if true;
+      allow create: if isValidId(battleId)
+        && incoming().id == battleId
+        && isValidRoboTeamBattle(incoming());
+      allow update: if isValidId(battleId)
+        && incoming().id == resource.data.id
+        && incoming().createdAt == resource.data.createdAt
+        && isValidRoboTeamBattle(incoming());
+      allow delete: if isValidId(battleId);
+    }
+
+    // Fast 1v1 Speed Duels in Lobby (Gói 7)
+    match /robo_duels/{duelId} {
+      function isValidRoboDuel(data) {
+        return data.keys().hasAll(['id', 'challengerId', 'challengerName', 'opponentId', 'opponentName', 'status', 'questionIds', 'createdAt', 'updatedAt'])
+          && data.keys().hasOnly(['id', 'raidId', 'challengerId', 'challengerName', 'challengerClass', 'opponentId', 'opponentName', 'opponentClass', 'status', 'questionIds', 'scores', 'winnerId', 'createdAt', 'updatedAt'])
+          && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+          && isOptionalBoundedString(data, 'raidId', 128)
+          && data.challengerId is string && data.challengerId.size() >= 1 && data.challengerId.size() <= 128
+          && data.challengerName is string && data.challengerName.size() >= 1 && data.challengerName.size() <= 100
+          && isOptionalBoundedString(data, 'challengerClass', 32)
+          && data.opponentId is string && data.opponentId.size() >= 1 && data.opponentId.size() <= 128
+          && data.opponentName is string && data.opponentName.size() >= 1 && data.opponentName.size() <= 100
+          && isOptionalBoundedString(data, 'opponentClass', 32)
+          && data.status is string && (data.status in ['pending', 'active', 'finished', 'declined'])
+          && data.questionIds is list && data.questionIds.size() >= 1 && data.questionIds.size() <= 20
+          && (!('scores' in data) || (data.scores is map && data.scores.size() <= 4))
+          && isOptionalBoundedString(data, 'winnerId', 128)
+          && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64
+          && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+      }
+
+      allow read: if true;
+      allow create: if isValidId(duelId)
+        && incoming().id == duelId
+        && isValidRoboDuel(incoming());
+      allow update: if isValidId(duelId)
+        && incoming().id == resource.data.id
+        && incoming().challengerId == resource.data.challengerId
+        && incoming().opponentId == resource.data.opponentId
+        && incoming().createdAt == resource.data.createdAt
+        && isValidRoboDuel(incoming());
+      allow delete: if isValidId(duelId);
     }
   }
 }

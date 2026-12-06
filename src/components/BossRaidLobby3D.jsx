@@ -20,9 +20,12 @@ import {
   spawnRobloxBurst,
 } from '../three/robloxModels';
 import {
+  createDuelChallengeRealtime,
   removeRaidPresenceRealtime,
+  respondDuelChallengeRealtime,
   sanitizeLobbyChatText,
   sendRaidMessageRealtime,
+  submitDuelResultRealtime,
   subscribeRaidMessages,
   subscribeRaidPresence,
   upsertRaidPresenceRealtime,
@@ -152,6 +155,8 @@ function avatarFingerprint(av = {}) {
 export default function BossRaidLobby3D({
   raid,
   user,
+  duels = [],
+  questions = [],
   isSpectator = false,
   height = 440,
 }) {
@@ -164,6 +169,79 @@ export default function BossRaidLobby3D({
   const [sending, setSending] = useState(false);
   const [nearbyPlayer, setNearbyPlayer] = useState(null);
   const [notice, setNotice] = useState('');
+
+  // 1v1 Speed Duel state (Gói 7)
+  const [duelQIdx, setDuelQIdx] = useState(0);
+  const [duelScore, setDuelScore] = useState(0);
+  const [duelCorrect, setDuelCorrect] = useState(0);
+  const [duelFinishedLocal, setDuelFinishedLocal] = useState(false);
+
+  const incomingDuel = useMemo(
+    () =>
+      !isSpectator && user?.id
+        ? duels.find((d) => d.status === 'pending' && d.opponentId === user.id)
+        : null,
+    [duels, user?.id, isSpectator]
+  );
+
+  const activeDuel = useMemo(
+    () =>
+      !isSpectator && user?.id
+        ? duels.find(
+            (d) =>
+              (d.status === 'active' || d.status === 'finished') &&
+              (d.challengerId === user.id || d.opponentId === user.id) &&
+              Date.now() - new Date(d.updatedAt || 0).getTime() < 300000
+          )
+        : null,
+    [duels, user?.id, isSpectator]
+  );
+
+  const duelQuestions = useMemo(() => {
+    if (!activeDuel) return [];
+    const byId = new Map(questions.map((q) => [q.id, q]));
+    return (activeDuel.questionIds || []).map((id) => byId.get(id)).filter(Boolean);
+  }, [activeDuel?.id, questions]);
+
+  const handleChallengeDuel = async (targetPlayer) => {
+    if (!targetPlayer || isSpectator || !user?.id || questions.length === 0) return;
+    sound.attack();
+    const pool = [...questions].sort(() => Math.random() - 0.5).slice(0, 5).map((q) => q.id);
+    await createDuelChallengeRealtime({
+      raidId: raid?.id || '',
+      challenger: user,
+      opponent: targetPlayer,
+      questionIds: pool,
+    }).catch(() => {});
+    setDuelQIdx(0);
+    setDuelScore(0);
+    setDuelCorrect(0);
+    setDuelFinishedLocal(false);
+    showNotice(`⚔️ Đã gửi lời thách đấu 1v1 (5 câu) tới ${targetPlayer.nickname || targetPlayer.name}!`);
+  };
+
+  const handleDuelAnswer = async (optIdx) => {
+    if (!activeDuel || duelFinishedLocal) return;
+    const q = duelQuestions[duelQIdx];
+    if (!q) return;
+    const ok = optIdx === q.correctIndex;
+    const nextScore = duelScore + (ok ? 100 : 0);
+    const nextCorrect = duelCorrect + (ok ? 1 : 0);
+    if (ok) sound.correct();
+    else sound.wrong();
+    setDuelScore(nextScore);
+    setDuelCorrect(nextCorrect);
+
+    if (duelQIdx + 1 >= duelQuestions.length) {
+      setDuelFinishedLocal(true);
+      await submitDuelResultRealtime(activeDuel.id, user, {
+        score: nextScore,
+        correct: nextCorrect,
+      }).catch(() => {});
+    } else {
+      setDuelQIdx((i) => i + 1);
+    }
+  };
 
   // Refs shared with Three.js loop
   const presenceRef = useRef([]);
@@ -876,16 +954,85 @@ export default function BossRaidLobby3D({
 
         {/* Nearby Classmate Social Interaction Prompt */}
         {!isSpectator && nearbyPlayer && (
-          <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-slate-950/90 border-2 border-yellow-400 rounded-2xl px-4 py-2 shadow-2xl">
+          <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-2 bg-slate-950/95 border-2 border-yellow-400 rounded-2xl px-4 py-2 shadow-2xl">
             <span className="text-xs font-extrabold text-white">
-              🤝 Đang đứng cạnh <strong className="text-yellow-300">{nearbyPlayer.nickname || nearbyPlayer.name}</strong> ({nearbyPlayer.classCode})
+              🤝 Gần <strong className="text-yellow-300">{nearbyPlayer.nickname || nearbyPlayer.name}</strong> ({nearbyPlayer.classCode})
             </span>
             <button
               onClick={() => handleGreetNearby(nearbyPlayer)}
               className="blox-btn px-3 py-1.5 rounded-xl bg-gradient-to-r from-yellow-400 to-amber-400 text-slate-950 font-black text-xs flex items-center gap-1 cursor-pointer"
             >
-              <Hand className="w-3.5 h-3.5" /> Vẫy tay chào! (E)
+              <Hand className="w-3.5 h-3.5" /> Chào! (E)
             </button>
+            <button
+              onClick={() => handleChallengeDuel(nearbyPlayer)}
+              className="blox-btn px-3 py-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 text-white font-black text-xs flex items-center gap-1 cursor-pointer"
+            >
+              <Swords className="w-3.5 h-3.5" /> Đấu 1v1
+            </button>
+          </div>
+        )}
+
+        {/* Incoming 1v1 Duel Invitation Popup (Gói 7) */}
+        {!isSpectator && incomingDuel && (
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 w-[92%] max-w-md rounded-2xl bg-gradient-to-r from-rose-900 to-indigo-900 border-2 border-yellow-400 p-3.5 shadow-2xl flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-black text-white">
+              ⚔️ <span className="text-yellow-300">{incomingDuel.challengerName}</span> thách đấu 1v1 (5 câu tốc độ • +50 Xu)!
+            </div>
+            <div className="flex gap-1.5">
+              <button
+                onClick={() => {
+                  setDuelQIdx(0);
+                  setDuelScore(0);
+                  setDuelCorrect(0);
+                  setDuelFinishedLocal(false);
+                  respondDuelChallengeRealtime(incomingDuel.id, true);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer"
+              >
+                Chấp nhận!
+              </button>
+              <button
+                onClick={() => respondDuelChallengeRealtime(incomingDuel.id, false)}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-300 font-bold text-xs cursor-pointer"
+              >
+                Từ chối
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Active 1v1 Speed Duel Overlay Modal */}
+        {!isSpectator && activeDuel && activeDuel.status === 'active' && !duelFinishedLocal && duelQuestions[duelQIdx] && (
+          <div className="absolute inset-0 z-30 bg-slate-950/90 backdrop-blur-sm p-4 flex items-center justify-center">
+            <div className="w-full max-w-lg rounded-2xl bg-slate-900 border-2 border-rose-400 p-4 space-y-3">
+              <div className="flex items-center justify-between text-xs font-black">
+                <span className="text-rose-300">
+                  ⚔️ THÁCH ĐẤU 1v1 • Câu {duelQIdx + 1}/{duelQuestions.length}
+                </span>
+                <span className="text-yellow-300">Điểm em: {duelScore}</span>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-800 text-white font-extrabold text-sm">
+                {duelQuestions[duelQIdx].question}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {duelQuestions[duelQIdx].options.map((opt, oi) => (
+                  <button
+                    key={oi}
+                    onClick={() => handleDuelAnswer(oi)}
+                    className="p-2.5 rounded-xl bg-slate-800 hover:bg-sky-600/35 border border-slate-600 text-left text-xs font-bold text-white cursor-pointer"
+                  >
+                    <strong>{['A', 'B', 'C', 'D'][oi]}.</strong> {opt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {!isSpectator && activeDuel && activeDuel.status === 'finished' && (
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 px-5 py-3 rounded-2xl bg-emerald-950/95 border-2 border-yellow-400 text-center text-xs font-black text-yellow-300 shadow-2xl">
+            🏆 Kết quả 1v1: {activeDuel.winnerId === user?.id ? 'EM CHIẾN THẮNG (+50 Xu)!' : activeDuel.winnerId === 'draw' ? 'HÒA NHAU (+25 Xu)!' : 'Đối thủ nhanh hơn chút xíu — thử lại nhé!'}
           </div>
         )}
 

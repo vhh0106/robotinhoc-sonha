@@ -37,6 +37,7 @@ export const DEFAULT_AVATAR = {
   weapon: 'sword',
   backItem: 'none',
   pet: 'none',
+  petLevel: 1,
 };
 
 export const DEFAULT_STATS = {
@@ -52,6 +53,7 @@ export const DEFAULT_STATS = {
 export const DEFAULT_INVENTORY = {
   pets: [],
   backItems: [],
+  petXp: 0,
   consumables: {
     hint5050: 1, // Starter gift so every student can try 50/50 immediately!
     shield: 1,
@@ -59,6 +61,13 @@ export const DEFAULT_INVENTORY = {
     doubleScore: 0,
   },
 };
+
+export function computePetLevelFromXp(petXp = 0) {
+  const xp = Number(petXp) || 0;
+  if (xp >= 250) return 3;
+  if (xp >= 100) return 2;
+  return 1;
+}
 
 export function getTodayVN() {
   return new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
@@ -102,6 +111,7 @@ export function normalizeInventory(rawInv) {
   return {
     pets: Array.isArray(rawInv?.pets) ? rawInv.pets : [],
     backItems: Array.isArray(rawInv?.backItems) ? rawInv.backItems : [],
+    petXp: Math.max(0, Math.round(Number(rawInv?.petXp) || 0)),
     consumables: {
       ...DEFAULT_INVENTORY.consumables,
       ...(rawInv?.consumables || {}),
@@ -199,6 +209,7 @@ function buildCleanProfilePayload(student, overrides = {}) {
       weapon: String(av.weapon || DEFAULT_AVATAR.weapon),
       backItem: String(av.backItem || 'none'),
       pet: String(av.pet || 'none'),
+      petLevel: Math.min(3, Math.max(1, computePetLevelFromXp(inv.petXp))),
     },
     stats: {
       totalScore: Math.max(0, Math.round(Number(st.totalScore) || 0)),
@@ -212,6 +223,7 @@ function buildCleanProfilePayload(student, overrides = {}) {
     inventory: {
       pets: inv.pets.slice(0, 30),
       backItems: inv.backItems.slice(0, 30),
+      petXp: Math.max(0, Math.round(Number(inv.petXp) || 0)),
       consumables: {
         hint5050: Math.max(0, Math.round(Number(inv.consumables.hint5050) || 0)),
         shield: Math.max(0, Math.round(Number(inv.consumables.shield) || 0)),
@@ -367,6 +379,70 @@ export function subscribeRaids(onData, onError) {
     },
     (err) => {
       console.error('subscribeRaids error:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeAssignments(onData, onError) {
+  return onSnapshot(
+    collection(db, 'robo_assignments'),
+    { includeMetadataChanges: false },
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      onData(list);
+    },
+    (err) => {
+      console.error('subscribeAssignments error:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeSubmissions(onData, onError) {
+  return onSnapshot(
+    collection(db, 'robo_submissions'),
+    { includeMetadataChanges: false },
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
+      onData(list);
+    },
+    (err) => {
+      console.error('subscribeSubmissions error:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeTeamBattles(onData, onError) {
+  return onSnapshot(
+    collection(db, 'robo_team_battles'),
+    { includeMetadataChanges: false },
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      onData(list);
+    },
+    (err) => {
+      console.error('subscribeTeamBattles error:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeDuels(onData, onError) {
+  return onSnapshot(
+    collection(db, 'robo_duels'),
+    { includeMetadataChanges: false },
+    (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      onData(list);
+    },
+    (err) => {
+      console.error('subscribeDuels error:', err);
       onError?.(err);
     }
   );
@@ -623,6 +699,72 @@ export async function equipCosmeticRealtime(student, { field, value }) {
     stats: existing?.stats || student.stats,
     inventory: existing?.inventory || student.inventory,
     engagement: existing?.engagement || student.engagement,
+  });
+  await setDoc(profRef, payload);
+  return payload;
+}
+
+export async function feedPetRealtime(student, foodPrice = 30, xpGain = 50) {
+  const profRef = doc(db, 'robo_profiles', student.id);
+  const snap = await getDocFromServer(profRef);
+  const existing = snap.exists() ? snap.data() : null;
+  const stats = { ...DEFAULT_STATS, ...(existing?.stats || student.stats || {}) };
+  const inventory = normalizeInventory(existing?.inventory || student.inventory);
+  const avatar = { ...DEFAULT_AVATAR, ...(existing?.avatar || student.avatar || {}) };
+
+  if (!avatar.pet || avatar.pet === 'none') {
+    throw new Error('Em hãy mua và trang bị 1 Thú cưng 3D trước khi cho ăn nhé!');
+  }
+  if (stats.coins < foodPrice) {
+    throw new Error(`Em cần ${foodPrice} Xu để mua thức ăn cho Pet!`);
+  }
+  const prevLevel = computePetLevelFromXp(inventory.petXp);
+  stats.coins -= foodPrice;
+  inventory.petXp = (inventory.petXp || 0) + xpGain;
+  const nextLevel = computePetLevelFromXp(inventory.petXp);
+  avatar.petLevel = nextLevel;
+
+  const payload = buildCleanProfilePayload(student, {
+    avatarCreated: Boolean(existing?.avatarCreated ?? student.avatarCreated),
+    avatar,
+    stats,
+    inventory,
+    engagement: existing?.engagement || student.engagement,
+  });
+  await setDoc(profRef, payload);
+  return { prevLevel, nextLevel, evolved: nextLevel > prevLevel, petXp: inventory.petXp };
+}
+
+export async function awardMinigameRewardRealtime(student, { coins = 30, xp = 40, score = 100 } = {}) {
+  const profRef = doc(db, 'robo_profiles', student.id);
+  const snap = await getDocFromServer(profRef);
+  const existing = snap.exists() ? snap.data() : null;
+  const stats = { ...DEFAULT_STATS, ...(existing?.stats || student.stats || {}) };
+  const inventory = normalizeInventory(existing?.inventory || student.inventory);
+  const engagement = normalizeEngagement(existing?.engagement || student.engagement);
+
+  stats.coins += Math.max(0, Math.round(Number(coins) || 0));
+  stats.xp += Math.max(0, Math.round(Number(xp) || 0));
+  stats.totalScore += Math.max(0, Math.round(Number(score) || 0));
+  stats.level = Math.floor(stats.xp / 200) + 1;
+  if (existing?.avatar?.pet && existing.avatar.pet !== 'none') {
+    inventory.petXp = (inventory.petXp || 0) + 15;
+  }
+
+  const today = getTodayVN();
+  const yesterday = getYesterdayVN();
+  if (engagement.lastActiveDate !== today) {
+    engagement.streakCount =
+      engagement.lastActiveDate === yesterday ? engagement.streakCount + 1 : 1;
+    engagement.lastActiveDate = today;
+  }
+
+  const payload = buildCleanProfilePayload(student, {
+    avatarCreated: Boolean(existing?.avatarCreated ?? student.avatarCreated),
+    avatar: existing?.avatar || student.avatar,
+    stats,
+    inventory,
+    engagement,
   });
   await setDoc(profRef, payload);
   return payload;
@@ -1295,6 +1437,9 @@ export async function saveQuestionRealtime(mode, data) {
     createdAt: data.createdAt || now,
     updatedAt: now,
   };
+  if (data.imageUrl && String(data.imageUrl).trim()) {
+    payload.imageUrl = String(data.imageUrl).trim().slice(0, 195000);
+  }
 
   await setDoc(doc(db, 'robo_questions', id), payload);
   return payload;
@@ -1366,6 +1511,307 @@ export async function bulkSaveQuestionsRealtime(items = []) {
 
 export async function deleteQuestionRealtime(questionId) {
   await deleteDoc(doc(db, 'robo_questions', questionId));
+}
+
+// =========================================================================
+// GÓI 5: TIMED ASSIGNMENTS / 15-MIN QUIZZES (`robo_assignments` & `robo_submissions`)
+// =========================================================================
+
+export async function createAssignmentRealtime({
+  title,
+  description = '',
+  hostName,
+  classFilter = 'all',
+  subject = 'all',
+  grade = 0,
+  durationMinutes = 15,
+  dueDate = '',
+  showAnswersAfterSubmit = true,
+  questionIds = [],
+}) {
+  const id = `asg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const now = new Date().toISOString();
+  const payload = {
+    id,
+    title: String(title || 'Kiểm tra 15 phút').trim().slice(0, 200),
+    description: String(description || '').trim().slice(0, 500),
+    hostName: String(hostName || 'Giáo viên').slice(0, 100),
+    classFilter: String(classFilter || 'all').slice(0, 32),
+    subject: ['all', 'tin-hoc', 'cong-nghe'].includes(subject) ? subject : 'all',
+    grade: [0, 3, 4, 5].includes(Number(grade)) ? Number(grade) : 0,
+    durationMinutes: Math.min(180, Math.max(1, Math.round(Number(durationMinutes) || 15))),
+    dueDate: String(dueDate || '').slice(0, 64),
+    status: 'open',
+    showAnswersAfterSubmit: Boolean(showAnswersAfterSubmit),
+    questionIds: (questionIds || []).slice(0, 100),
+    createdAt: now,
+    updatedAt: now,
+  };
+  await setDoc(doc(db, 'robo_assignments', id), payload);
+  return payload;
+}
+
+export async function updateAssignmentStatusRealtime(assignId, status) {
+  await updateDoc(doc(db, 'robo_assignments', assignId), {
+    status: status === 'closed' ? 'closed' : 'open',
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export async function deleteAssignmentRealtime(assignId) {
+  await deleteDoc(doc(db, 'robo_assignments', assignId));
+}
+
+export async function submitAssignmentRealtime(student, assignment, { answers = [], durationSeconds = 0 }) {
+  const totalQuestions = Math.max(1, answers.length);
+  const correctCount = answers.filter((a) => a.correct).length;
+  const score10 = Number(((correctCount / totalQuestions) * 10).toFixed(1));
+  const evaluation =
+    score10 >= 8 ? 'Hoàn thành tốt' : score10 >= 5 ? 'Hoàn thành' : 'Cần cố gắng';
+
+  const id = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const now = new Date().toISOString();
+
+  const payload = {
+    id,
+    assignmentId: assignment.id,
+    assignmentTitle: String(assignment.title || '').slice(0, 200),
+    studentId: student.id,
+    studentName: String(student.fullName || 'Học sinh').slice(0, 100),
+    classCode: String(student.classCode || student.className || '').slice(0, 32),
+    score10,
+    correctCount,
+    totalQuestions,
+    durationSeconds: Math.max(0, Math.round(Number(durationSeconds) || 0)),
+    evaluation,
+    answers: answers.slice(0, 100).map((a) => ({
+      questionId: String(a.questionId || ''),
+      selectedIndex: Number(a.selectedIndex ?? -1),
+      correct: Boolean(a.correct),
+    })),
+    submittedAt: now,
+  };
+
+  await setDoc(doc(db, 'robo_submissions', id), payload);
+  // Reward student for completing timed quiz!
+  const bonusCoins = Math.round(score10 * 10) + 20;
+  await awardMinigameRewardRealtime(student, {
+    coins: bonusCoins,
+    xp: Math.round(score10 * 12) + 30,
+    score: Math.round(score10 * 30),
+  }).catch(() => {});
+
+  return { submission: payload, bonusCoins };
+}
+
+// =========================================================================
+// GÓI 7: 4-TEAM BATTLE (`robo_team_battles`) & 1V1 SPEED DUELS (`robo_duels`)
+// =========================================================================
+
+const DEFAULT_TEAMS_META = [
+  { id: 't1', name: 'Tổ 1 — Lửa Đỏ', color: '#ef4444', emoji: '🔴' },
+  { id: 't2', name: 'Tổ 2 — Sấm Xanh', color: '#3b82f6', emoji: '🔵' },
+  { id: 't3', name: 'Tổ 3 — Rừng Xanh', color: '#10b981', emoji: '🟢' },
+  { id: 't4', name: 'Tổ 4 — Tia Chớp Vàng', color: '#eab308', emoji: '🟡' },
+];
+
+export async function createTeamBattleRealtime({
+  title,
+  hostName,
+  subject = 'all',
+  grade = 0,
+  classFilter = 'all',
+  teamCount = 4,
+  targetScore = 1000,
+  questionIds = [],
+}) {
+  const id = `tb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const code = String(Math.floor(1000 + Math.random() * 9000));
+  const now = new Date().toISOString();
+  const safeTeamCount = [2, 3, 4].includes(Number(teamCount)) ? Number(teamCount) : 4;
+
+  const teams = {};
+  DEFAULT_TEAMS_META.slice(0, safeTeamCount).forEach((t) => {
+    teams[t.id] = { ...t, score: 0, correct: 0 };
+  });
+
+  const payload = {
+    id,
+    code,
+    title: String(title || 'Thi Đấu Kéo Co 4 Tổ!').trim().slice(0, 150),
+    hostName: String(hostName || 'Giáo viên').slice(0, 100),
+    subject: ['all', 'tin-hoc', 'cong-nghe'].includes(subject) ? subject : 'all',
+    grade: [0, 3, 4, 5].includes(Number(grade)) ? Number(grade) : 0,
+    classFilter: String(classFilter || 'all').slice(0, 32),
+    teamCount: safeTeamCount,
+    targetScore: Math.min(50000, Math.max(100, Math.round(Number(targetScore) || 1000))),
+    status: 'waiting',
+    questionIds: (questionIds || []).slice(0, 100),
+    teams,
+    players: {},
+    winnerTeamId: '',
+    createdAt: now,
+    updatedAt: now,
+  };
+  await setDoc(doc(db, 'robo_team_battles', id), payload);
+  return payload;
+}
+
+export async function updateTeamBattleStatusRealtime(battleId, status) {
+  await updateDoc(doc(db, 'robo_team_battles', battleId), {
+    status: ['waiting', 'active', 'finished'].includes(status) ? status : 'active',
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export async function deleteTeamBattleRealtime(battleId) {
+  await deleteDoc(doc(db, 'robo_team_battles', battleId));
+}
+
+export async function joinTeamBattleRealtime(battleId, student, teamId) {
+  const ref = doc(db, 'robo_team_battles', battleId);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('Phòng Đấu Tổ không tồn tại!');
+    const data = snap.data();
+    const players = { ...(data.players || {}) };
+    players[student.id] = {
+      studentId: student.id,
+      name: student.fullName,
+      classCode: student.classCode,
+      teamId,
+      score: players[student.id]?.score || 0,
+      correct: players[student.id]?.correct || 0,
+    };
+    tx.update(ref, { players, updatedAt: new Date().toISOString() });
+  });
+}
+
+export async function submitTeamAnswerRealtime(battleId, student, teamId, isCorrect, pts = 100) {
+  const ref = doc(db, 'robo_team_battles', battleId);
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('Phòng Đấu Tổ đã đóng!');
+    const data = snap.data();
+    if (data.status !== 'active') return data;
+
+    const teams = { ...(data.teams || {}) };
+    const players = { ...(data.players || {}) };
+    const gained = isCorrect ? Math.max(10, Math.round(pts)) : 0;
+
+    if (teams[teamId]) {
+      teams[teamId] = {
+        ...teams[teamId],
+        score: (Number(teams[teamId].score) || 0) + gained,
+        correct: (Number(teams[teamId].correct) || 0) + (isCorrect ? 1 : 0),
+      };
+    }
+
+    const prevP = players[student.id] || {
+      studentId: student.id,
+      name: student.fullName,
+      classCode: student.classCode,
+      teamId,
+      score: 0,
+      correct: 0,
+    };
+    players[student.id] = {
+      ...prevP,
+      teamId,
+      score: (Number(prevP.score) || 0) + gained,
+      correct: (Number(prevP.correct) || 0) + (isCorrect ? 1 : 0),
+    };
+
+    let nextStatus = data.status;
+    let winnerTeamId = data.winnerTeamId || '';
+    if (teams[teamId] && teams[teamId].score >= (Number(data.targetScore) || 1000)) {
+      nextStatus = 'finished';
+      winnerTeamId = teamId;
+    }
+
+    tx.update(ref, {
+      teams,
+      players,
+      status: nextStatus,
+      winnerTeamId,
+      updatedAt: new Date().toISOString(),
+    });
+    return { status: nextStatus, winnerTeamId, teamScore: teams[teamId]?.score || 0 };
+  });
+}
+
+export async function createDuelChallengeRealtime({ raidId = '', challenger, opponent, questionIds = [] }) {
+  const id = `duel_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const now = new Date().toISOString();
+  const payload = {
+    id,
+    raidId: String(raidId || '').slice(0, 128),
+    challengerId: challenger.id,
+    challengerName: String(challenger.fullName || challenger.name || 'Học sinh').slice(0, 100),
+    challengerClass: String(challenger.classCode || '').slice(0, 32),
+    opponentId: opponent.studentId || opponent.id,
+    opponentName: String(opponent.name || opponent.fullName || 'Bạn học').slice(0, 100),
+    opponentClass: String(opponent.classCode || '').slice(0, 32),
+    status: 'pending',
+    questionIds: (questionIds || []).slice(0, 10),
+    scores: {
+      [challenger.id]: { score: 0, correct: 0, finished: false },
+      [opponent.studentId || opponent.id]: { score: 0, correct: 0, finished: false },
+    },
+    winnerId: '',
+    createdAt: now,
+    updatedAt: now,
+  };
+  await setDoc(doc(db, 'robo_duels', id), payload);
+  return payload;
+}
+
+export async function respondDuelChallengeRealtime(duelId, accept = true) {
+  await updateDoc(doc(db, 'robo_duels', duelId), {
+    status: accept ? 'active' : 'declined',
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export async function submitDuelResultRealtime(duelId, student, { score = 0, correct = 0 }) {
+  const ref = doc(db, 'robo_duels', duelId);
+  const res = await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    const scores = { ...(data.scores || {}) };
+    scores[student.id] = {
+      score: Math.max(0, Math.round(Number(score) || 0)),
+      correct: Math.max(0, Math.round(Number(correct) || 0)),
+      finished: true,
+    };
+    const p1 = scores[data.challengerId];
+    const p2 = scores[data.opponentId];
+    let nextStatus = data.status;
+    let winnerId = data.winnerId || '';
+    if (p1?.finished && p2?.finished) {
+      nextStatus = 'finished';
+      if (p1.score > p2.score) winnerId = data.challengerId;
+      else if (p2.score > p1.score) winnerId = data.opponentId;
+      else winnerId = 'draw';
+    }
+    tx.update(ref, {
+      scores,
+      status: nextStatus,
+      winnerId,
+      updatedAt: new Date().toISOString(),
+    });
+    return { status: nextStatus, winnerId };
+  });
+
+  if (res?.status === 'finished' && (res.winnerId === student.id || res.winnerId === 'draw')) {
+    await awardMinigameRewardRealtime(student, {
+      coins: res.winnerId === student.id ? 50 : 25,
+      xp: 40,
+      score: Number(score) || 100,
+    }).catch(() => {});
+  }
+  return res;
 }
 
 // =========================================================================

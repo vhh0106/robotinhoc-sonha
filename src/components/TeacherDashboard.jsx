@@ -22,6 +22,11 @@ import {
   Database,
   RotateCcw,
   Swords,
+  ClipboardList,
+  Flag,
+  Wand2,
+  Copy,
+  Image as ImageIcon,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -36,6 +41,10 @@ import {
 import AvatarBadge from './AvatarBadge';
 import BossRaidTeacher from './BossRaidTeacher';
 import BulkQuestionModal from './BulkQuestionModal';
+import TeacherAssignmentsPanel from './TeacherAssignmentsPanel';
+import { TeamBattleTeacher } from './TeamBattlePanel';
+import AiQuestionModal from './AiQuestionModal';
+import { generateTT27Comment } from '../utils/aiTeacherHelper';
 import {
   awardBonusPointsRealtime,
   bulkCreateStudentsInFirestore,
@@ -67,6 +76,9 @@ export default function TeacherDashboard({
   questions = [],
   attempts = [],
   raids = [],
+  assignments = [],
+  submissions = [],
+  teamBattles = [],
   topics = [],
   topicsBySubject = {},
   lessons = [],
@@ -102,6 +114,31 @@ export default function TeacherDashboard({
   const [bulkText, setBulkText] = useState('Nguyễn Minh Quân, 3A, Nam\nTrần Bảo Ngọc, 4A, Nữ\nLê Hoàng Nam, 5A, Nam');
   const [questionModal, setQuestionModal] = useState(null);
   const [bulkQuestionModal, setBulkQuestionModal] = useState(false);
+  const [aiQuestionModal, setAiQuestionModal] = useState(false);
+
+  // Compress uploaded local image cleanly to <= 640px JPEG Data URL for Firestore question attachment (Gói 6)
+  const handleQuestionImageUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onload = () => {
+        const maxW = 640;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.72);
+        setQuestionModal((m) => ({ ...m, data: { ...m.data, imageUrl: compressed } }));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
 
   const showToast = (msg) => {
     setToast(msg);
@@ -293,11 +330,14 @@ export default function TeacherDashboard({
       'Tổng Điểm',
       'Tỷ lệ đúng (%)',
       'Xếp loại (TT27)',
+      'Nhận xét gợi ý (TT27)',
     ];
     const csvLines = [
       headers.join(','),
-      ...rows.map((r, idx) =>
-        [
+      ...rows.map((r, idx) => {
+        const stuObj = students.find((s) => s.id === r.id);
+        const comment = generateTT27Comment(r, stuObj).replace(/"/g, '""');
+        return [
           idx + 1,
           `"${r.studentCode || ''}"`,
           `"${r.fullName}"`,
@@ -310,8 +350,9 @@ export default function TeacherDashboard({
           r.totalScore,
           `${r.accuracy}%`,
           `"${r.evaluation}"`,
-        ].join(',')
-      ),
+          `"${comment}"`,
+        ].join(',');
+      }),
     ];
     const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -385,10 +426,12 @@ export default function TeacherDashboard({
   const navItems = [
     { id: 'overview', label: 'Thống kê tổng quan', icon: BarChart3 },
     { id: 'raid', label: `Đấu Trùm Cả Lớp${activeRaidsCount ? ` (${activeRaidsCount})` : ''}`, icon: Swords },
+    { id: 'teams', label: 'Đấu Tổ 3D (4 Tổ)', icon: Flag },
+    { id: 'assignments', label: `Giao bài & KT 15p (${assignments.length})`, icon: ClipboardList },
     { id: 'students', label: `Quản lý Học sinh (${students.length})`, icon: Users },
     { id: 'questions', label: `Ngân hàng SGK (${questions.length})`, icon: BookOpen },
-    { id: 'reports', label: 'Báo cáo & Xuất Excel', icon: FileSpreadsheet },
-    { id: 'leaderboard', label: 'Bảng Xếp Hạng & Thi đua Lớp', icon: Trophy },
+    { id: 'reports', label: 'Báo cáo & Nhận xét TT27', icon: FileSpreadsheet },
+    { id: 'leaderboard', label: 'Xếp Hạng & Thi đua Lớp', icon: Trophy },
   ];
 
   return (
@@ -860,6 +903,12 @@ export default function TeacherDashboard({
                   </button>
                 )}
                 <button
+                  onClick={() => setAiQuestionModal(true)}
+                  className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-sm flex items-center gap-2 cursor-pointer shadow-sm"
+                >
+                  <Wand2 className="w-4 h-4" /> AI sinh câu hỏi
+                </button>
+                <button
                   onClick={() => setBulkQuestionModal(true)}
                   className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm flex items-center gap-2 cursor-pointer shadow-sm"
                 >
@@ -1045,6 +1094,14 @@ export default function TeacherDashboard({
                     Câu {(safeQPage - 1) * Q_PER_PAGE + idx + 1}: {q.question}
                   </div>
 
+                  {q.imageUrl && (
+                    <img
+                      src={q.imageUrl}
+                      alt="Minh họa câu hỏi"
+                      className="max-h-44 rounded-xl border border-slate-200 object-contain bg-slate-50"
+                    />
+                  )}
+
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                     {q.options.map((opt, oi) => {
                       const isCorrect = oi === q.correctIndex;
@@ -1186,10 +1243,14 @@ export default function TeacherDashboard({
                       <th className="py-3 px-3">Tổng điểm</th>
                       <th className="py-3 px-3">Tỷ lệ đúng</th>
                       <th className="py-3 px-4">Đánh giá (TT27)</th>
+                      <th className="py-3 px-4">Nhận xét gợi ý TT27 (Gói 9)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredReports.slice(0, repClassFilter === 'all' ? 100 : 200).map((r, i) => (
+                    {filteredReports.slice(0, repClassFilter === 'all' ? 100 : 200).map((r, i) => {
+                      const stuObj = students.find((s) => s.id === r.id);
+                      const comment = generateTT27Comment(r, stuObj);
+                      return (
                       <tr key={r.id}>
                         <td className="py-3 px-4 font-bold text-slate-500">{i + 1}</td>
                         <td className="py-3 px-4 font-extrabold text-slate-900">{r.fullName}</td>
@@ -1200,15 +1261,32 @@ export default function TeacherDashboard({
                         <td className="py-3 px-3 font-bold text-emerald-700">{r.accuracy}%</td>
                         <td className="py-3 px-4">
                           <span
-                            className={`px-2.5 py-1 rounded-full text-xs font-extrabold border ${
+                            className={`px-2.5 py-1 rounded-full text-xs font-extrabold border whitespace-nowrap ${
                               EVAL_BADGE[r.evaluation]
                             }`}
                           >
                             {r.evaluation}
                           </span>
                         </td>
+                        <td className="py-3 px-4 max-w-xs">
+                          <div className="flex items-start gap-1.5">
+                            <p className="text-[11px] text-slate-600 leading-snug line-clamp-2">{comment}</p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(comment);
+                                showToast(`📋 Đã copy nhận xét TT27 của ${r.fullName}!`);
+                              }}
+                              title="Copy nhận xét vào học bạ"
+                              className="p-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 shrink-0 cursor-pointer"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1271,6 +1349,30 @@ export default function TeacherDashboard({
               </div>
             </div>
           </div>
+        )}
+
+        {/* ==================== TAB: 4-TEAM BATTLE (GÓI 7) ==================== */}
+        {tab === 'teams' && (
+          <TeamBattleTeacher
+            user={user}
+            teamBattles={teamBattles}
+            questions={questions}
+            classList={classList}
+            onToast={showToast}
+          />
+        )}
+
+        {/* ==================== TAB: TIMED ASSIGNMENTS / 15-MIN QUIZZES (GÓI 5) ==================== */}
+        {tab === 'assignments' && (
+          <TeacherAssignmentsPanel
+            user={user}
+            assignments={assignments}
+            submissions={submissions}
+            questions={questions}
+            lessons={lessons}
+            classList={classList}
+            onToast={showToast}
+          />
         )}
 
         {/* ==================== TAB: CLASSROOM BOSS RAID ==================== */}
@@ -1656,6 +1758,18 @@ export default function TeacherDashboard({
         </div>
       )}
 
+      {/* ==================== MODAL: AI QUESTION GENERATOR (GÓI 9) ==================== */}
+      {aiQuestionModal && (
+        <AiQuestionModal
+          lessons={lessons}
+          topicsBySubject={topicsBySubject}
+          defaultSubject={qSubjectFilter === 'all' ? 'tin-hoc' : qSubjectFilter}
+          defaultGrade={qGradeFilter === 'all' ? 3 : Number(qGradeFilter)}
+          onSaveBulk={handleBulkSaveQuestions}
+          onClose={() => setAiQuestionModal(false)}
+        />
+      )}
+
       {/* ==================== MODAL: BULK IMPORT QUESTIONS ==================== */}
       {bulkQuestionModal && (
         <BulkQuestionModal
@@ -1848,6 +1962,46 @@ export default function TeacherDashboard({
                 }
                 className="w-full p-3 rounded-xl border border-slate-300 text-sm font-semibold"
               />
+            </div>
+
+            {/* Question Image Attachment (Gói 6) */}
+            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
+                  <ImageIcon className="w-4 h-4 text-sky-600" /> Ảnh minh họa câu hỏi (Word, Scratch, mạch điện...)
+                </label>
+                <div className="flex items-center gap-2">
+                  <label className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer">
+                    📂 Chọn ảnh từ máy
+                    <input type="file" accept="image/*" onChange={handleQuestionImageUpload} className="hidden" />
+                  </label>
+                  {questionModal.data.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setQuestionModal((m) => ({ ...m, data: { ...m.data, imageUrl: '' } }))}
+                      className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer"
+                    >
+                      Xóa ảnh
+                    </button>
+                  )}
+                </div>
+              </div>
+              <input
+                type="text"
+                value={questionModal.data.imageUrl || ''}
+                onChange={(e) =>
+                  setQuestionModal((m) => ({ ...m, data: { ...m.data, imageUrl: e.target.value } }))
+                }
+                placeholder="Hoặc dán đường link ảnh (https://...) vào đây..."
+                className="w-full px-3 py-1.5 rounded-xl border border-slate-300 text-xs bg-white"
+              />
+              {questionModal.data.imageUrl && (
+                <img
+                  src={questionModal.data.imageUrl}
+                  alt="Xem trước ảnh câu hỏi"
+                  className="max-h-36 rounded-xl border border-slate-300 object-contain bg-white"
+                />
+              )}
             </div>
 
             <div className="space-y-2">

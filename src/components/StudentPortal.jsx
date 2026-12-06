@@ -21,12 +21,19 @@ import {
   ShoppingBag,
   Gift,
   Users,
+  ClipboardList,
+  Gamepad2,
+  Flag,
+  Music,
 } from 'lucide-react';
 import AvatarPreview3D from './AvatarPreview3D';
 import AvatarBadge from './AvatarBadge';
 import AvatarCreator from './AvatarCreator';
 import RobloxGame3D from './RobloxGame3D';
 import BossRaidStudent from './BossRaidStudent';
+import StudentAssignmentsAndReview from './StudentAssignmentsAndReview';
+import PracticeMinigames from './PracticeMinigames';
+import { TeamBattleStudent } from './TeamBattlePanel';
 import {
   QuestsAndBadgesPanel,
   ShopPanel,
@@ -47,6 +54,10 @@ export default function StudentPortal({
   questions = [],
   attempts = [],
   raids = [],
+  assignments = [],
+  submissions = [],
+  teamBattles = [],
+  duels = [],
   subjects = [],
   stages = [],
   lastSyncAt,
@@ -61,6 +72,7 @@ export default function StudentPortal({
   const [lbSubjectFilter, setLbSubjectFilter] = useState('all');
   const [lbScope, setLbScope] = useState('class'); // class | all
   const [lbMode, setLbMode] = useState('individual'); // individual | classes
+  const [bgmOn, setBgmOn] = useState(sound.bgmPlaying);
 
   const myAttempts = useMemo(
     () => attempts.filter((a) => a.studentId === user?.id),
@@ -93,6 +105,26 @@ export default function StudentPortal({
 
   const claimableQuests = useMemo(() => getClaimableQuestsCount(user), [user]);
   const equippedPet = useMemo(() => getPetById(user?.avatar?.pet), [user?.avatar?.pet]);
+
+  const pendingAssignmentsCount = useMemo(() => {
+    const doneIds = new Set(submissions.filter((s) => s.studentId === user?.id).map((s) => s.assignmentId));
+    return assignments.filter(
+      (a) =>
+        a.status === 'open' &&
+        (a.classFilter === 'all' || a.classFilter === user?.classCode) &&
+        !doneIds.has(a.id)
+    ).length;
+  }, [assignments, submissions, user?.id, user?.classCode]);
+
+  const openTeamBattlesCount = useMemo(
+    () =>
+      teamBattles.filter(
+        (b) =>
+          (b.status === 'waiting' || b.status === 'active') &&
+          (b.classFilter === 'all' || b.classFilter === user?.classCode)
+      ).length,
+    [teamBattles, user?.classCode]
+  );
 
   const handleSaveAvatar = async (avatar) => {
     await saveStudentAvatarRealtime(user, avatar);
@@ -465,6 +497,18 @@ export default function StudentPortal({
             </div>
 
             <button
+              onClick={() => setBgmOn(sound.toggleBgm())}
+              className={`p-2 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer transition ${
+                bgmOn
+                  ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                  : 'bg-slate-800 border-white/10 text-slate-400 hover:text-white'
+              }`}
+              title={bgmOn ? 'Tắt nhạc nền vui nhộn' : 'Bật nhạc nền vui nhộn'}
+            >
+              <Music className="w-4 h-4" />
+            </button>
+
+            <button
               onClick={() => {
                 sound.click();
                 setView('avatar');
@@ -490,10 +534,13 @@ export default function StudentPortal({
           <div className="max-w-7xl mx-auto px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {[
               { id: 'lobby', label: 'Bản đồ Ải', icon: Swords },
+              { id: 'assignments', label: 'Bài tập & Ôn lỗi', icon: ClipboardList, badge: pendingAssignmentsCount },
+              { id: 'practice', label: 'Thực hành', icon: Gamepad2 },
               { id: 'shop', label: 'Cửa hàng & Pet', icon: ShoppingBag },
-              { id: 'quests', label: 'Nhiệm vụ', icon: Gift, badge: claimableQuests },
+              { id: 'quests', label: 'Nhiệm vụ & Cúp 3D', icon: Gift, badge: claimableQuests },
               { id: 'raid', label: 'Đấu Trùm Lớp', icon: Flame, badge: openRaidsCount, pulse: openRaidsCount > 0 },
-              { id: 'leaderboard', label: 'Bảng Xếp Hạng', icon: Trophy },
+              { id: 'teams', label: 'Đấu Tổ', icon: Flag, badge: openTeamBattlesCount, pulse: openTeamBattlesCount > 0 },
+              { id: 'leaderboard', label: 'Xếp Hạng', icon: Trophy },
               { id: 'history', label: 'Lịch sử', icon: Clock },
             ].map((tab) => {
               const Icon = tab.icon;
@@ -797,14 +844,35 @@ export default function StudentPortal({
           </div>
         )}
 
+        {/* TIMED ASSIGNMENTS & MISTAKE NOTEBOOK (GÓI 5) */}
+        {view === 'assignments' && (
+          <StudentAssignmentsAndReview
+            user={user}
+            assignments={assignments}
+            submissions={submissions}
+            attempts={attempts}
+            questions={questions}
+          />
+        )}
+
+        {/* PRACTICE MINIGAMES: TYPING RACE & DRAG-DROP (GÓI 6) */}
+        {view === 'practice' && <PracticeMinigames user={user} />}
+
         {/* SHOP & PETS 3D */}
         {view === 'shop' && <ShopPanel user={user} />}
 
-        {/* DAILY QUESTS, STREAK & BADGES */}
+        {/* DAILY QUESTS, STREAK, 3D TROPHY ROOM & BADGES */}
         {view === 'quests' && <QuestsAndBadgesPanel user={user} />}
 
-        {/* LIVE CLASSROOM BOSS RAID */}
-        {view === 'raid' && <BossRaidStudent user={user} raids={raids} questions={questions} />}
+        {/* LIVE CLASSROOM BOSS RAID + 3D LOBBY + 1V1 DUELS */}
+        {view === 'raid' && (
+          <BossRaidStudent user={user} raids={raids} duels={duels} questions={questions} />
+        )}
+
+        {/* 4-TEAM RACE BATTLE (GÓI 7) */}
+        {view === 'teams' && (
+          <TeamBattleStudent user={user} teamBattles={teamBattles} questions={questions} />
+        )}
 
         {/* LEADERBOARD */}
         {view === 'leaderboard' && (

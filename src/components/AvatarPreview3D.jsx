@@ -157,6 +157,7 @@ export default function AvatarPreview3D({
     avatar?.weapon,
     avatar?.backItem,
     avatar?.pet,
+    avatar?.petLevel,
     height,
     interactive,
   ]);

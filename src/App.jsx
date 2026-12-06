@@ -12,13 +12,17 @@ import {
 import {
   normalizeStudent,
   seedCurriculumQuestionsIfEmpty,
+  subscribeAssignments,
   subscribeAttempts,
   subscribeClasses,
+  subscribeDuels,
   subscribeProfiles,
   subscribeQuestions,
   subscribeRaids,
   subscribeStudents,
+  subscribeSubmissions,
   subscribeTeachers,
+  subscribeTeamBattles,
 } from './firebase/realtimeService';
 
 export default function App() {
@@ -33,6 +37,10 @@ export default function App() {
   const [questions, setQuestions] = useState([]);
   const [attempts, setAttempts] = useState([]);
   const [raids, setRaids] = useState([]);
+  const [assignments, setAssignments] = useState([]);
+  const [submissions, setSubmissions] = useState([]);
+  const [teamBattles, setTeamBattles] = useState([]);
+  const [duels, setDuels] = useState([]);
   const [booting, setBooting] = useState(true);
   const [syncError, setSyncError] = useState('');
   const [lastSyncAt, setLastSyncAt] = useState(null);
@@ -87,6 +95,26 @@ export default function App() {
       setLastSyncAt(new Date());
     }, (err) => console.warn('robo_raids listener warning:', err?.message));
 
+    const unsubAssignments = subscribeAssignments((list) => {
+      setAssignments(list);
+      setLastSyncAt(new Date());
+    }, (err) => console.warn('robo_assignments listener warning:', err?.message));
+
+    const unsubSubmissions = subscribeSubmissions((list) => {
+      setSubmissions(list);
+      setLastSyncAt(new Date());
+    }, (err) => console.warn('robo_submissions listener warning:', err?.message));
+
+    const unsubTeamBattles = subscribeTeamBattles((list) => {
+      setTeamBattles(list);
+      setLastSyncAt(new Date());
+    }, (err) => console.warn('robo_team_battles listener warning:', err?.message));
+
+    const unsubDuels = subscribeDuels((list) => {
+      setDuels(list);
+      setLastSyncAt(new Date());
+    }, (err) => console.warn('robo_duels listener warning:', err?.message));
+
     // Seed the 282 SGK questions into Firestore once if robo_questions is empty
     seedCurriculumQuestionsIfEmpty().catch((err) => {
       console.warn('Seed questions note:', err?.message);
@@ -100,6 +128,10 @@ export default function App() {
       unsubQuestions();
       unsubAttempts();
       unsubRaids();
+      unsubAssignments();
+      unsubSubmissions();
+      unsubTeamBattles();
+      unsubDuels();
     };
   }, []);
 
@@ -169,6 +201,9 @@ export default function App() {
         questions={questions}
         attempts={attempts}
         raids={raids}
+        assignments={assignments}
+        submissions={submissions}
+        teamBattles={teamBattles}
         subjects={SUBJECTS}
         topics={TOPICS}
         topicsBySubject={TOPICS_BY_SUBJECT}
@@ -187,6 +222,10 @@ export default function App() {
       questions={questions}
       attempts={attempts}
       raids={raids}
+      assignments={assignments}
+      submissions={submissions}
+      teamBattles={teamBattles}
+      duels={duels}
       subjects={SUBJECTS}
       stages={STAGES}
       lastSyncAt={lastSyncAt}

@@ -483,8 +483,9 @@ function buildBackItem(backItem) {
   return group;
 }
 
-export function createRobloxPet(petId) {
+export function createRobloxPet(petId, petLevel = 1) {
   if (!petId || petId === 'none') return null;
+  const lvl = Math.min(3, Math.max(1, Number(petLevel) || 1));
   const group = new THREE.Group();
   const styles = {
     'cat-scratch': { body: '#fb923c', accent: '#fef08a', ears: 'cat' },
@@ -555,7 +556,52 @@ export function createRobloxPet(petId) {
   pWingR.position.x = 0.42;
   group.add(pWingL, pWingR);
 
-  group.userData = { pWingL, pWingR };
+  // Evolution visual upgrades (Level 2 = Glowing Aura Ring, Level 3 = Double Golden Halo + Crown!)
+  let haloRing1 = null;
+  let haloRing2 = null;
+  if (lvl >= 2) {
+    haloRing1 = new THREE.Mesh(
+      new THREE.TorusGeometry(0.56, 0.035, 8, 28),
+      new THREE.MeshStandardMaterial({
+        color: lvl >= 3 ? '#facc15' : '#38bdf8',
+        emissive: lvl >= 3 ? '#eab308' : '#0284c7',
+        emissiveIntensity: 0.85,
+      })
+    );
+    haloRing1.rotation.x = Math.PI / 2;
+    haloRing1.position.y = -0.34;
+    group.add(haloRing1);
+  }
+  if (lvl >= 3) {
+    haloRing2 = new THREE.Mesh(
+      new THREE.TorusGeometry(0.68, 0.028, 8, 28),
+      new THREE.MeshStandardMaterial({
+        color: '#f472b6',
+        emissive: '#ec4899',
+        emissiveIntensity: 0.9,
+      })
+    );
+    haloRing2.rotation.x = Math.PI / 3;
+    group.add(haloRing2);
+
+    const miniCrown = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.15, 0.16, 6),
+      new THREE.MeshStandardMaterial({
+        color: '#facc15',
+        emissive: '#ca8a04',
+        emissiveIntensity: 0.5,
+        metalness: 0.7,
+        roughness: 0.2,
+      })
+    );
+    miniCrown.position.set(0, 0.48, 0);
+    group.add(miniCrown);
+  }
+
+  const evoScale = lvl === 3 ? 1.26 : lvl === 2 ? 1.12 : 1.0;
+  group.scale.setScalar(evoScale);
+
+  group.userData = { pWingL, pWingR, haloRing1, haloRing2 };
   return group;
 }
 
@@ -572,6 +618,7 @@ export function createRobloxCharacter(avatarConfig = {}) {
     weapon = 'sword',
     backItem = 'none',
     pet = 'none',
+    petLevel = 1,
   } = avatarConfig;
 
   const root = new THREE.Group();
@@ -674,7 +721,7 @@ export function createRobloxCharacter(avatarConfig = {}) {
   }
 
   // Equipped Floating 3D Roblox Pet beside character!
-  const petMesh = createRobloxPet(pet);
+  const petMesh = createRobloxPet(pet, petLevel);
   if (petMesh) {
     petMesh.position.set(-1.35, 2.35, -0.2);
     root.add(petMesh);
@@ -729,6 +776,13 @@ export function animateRobloxCharacter(char, time, mode = 'idle', attackProgress
       const pf = Math.sin(time * 14) * 0.45;
       petMesh.userData.pWingL.rotation.z = pf;
       petMesh.userData.pWingR.rotation.z = -pf;
+    }
+    if (petMesh.userData?.haloRing1) {
+      petMesh.userData.haloRing1.rotation.z = time * 2.2;
+    }
+    if (petMesh.userData?.haloRing2) {
+      petMesh.userData.haloRing2.rotation.y = time * 2.6;
+      petMesh.userData.haloRing2.rotation.z = -time * 1.8;
     }
   }
 

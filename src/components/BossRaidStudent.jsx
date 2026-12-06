@@ -31,7 +31,7 @@ function shuffle(arr) {
   return copy;
 }
 
-export default function BossRaidStudent({ user, raids = [], questions = [] }) {
+export default function BossRaidStudent({ user, raids = [], duels = [], questions = [] }) {
   const [activeRaidId, setActiveRaidId] = useState(null);
   const [roomCodeInput, setRoomCodeInput] = useState('');
   const [joinError, setJoinError] = useState('');
@@ -395,7 +395,7 @@ export default function BossRaidStudent({ user, raids = [], questions = [] }) {
               Kéo chuột xoay góc nhìn 360° • Phím Space để Nhảy
             </span>
           </div>
-          <BossRaidLobby3D raid={activeRaid} user={user} isSpectator={false} height={470} />
+          <BossRaidLobby3D raid={activeRaid} user={user} duels={duels} questions={questions} isSpectator={false} height={470} />
         </div>
       ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -476,8 +476,15 @@ export default function BossRaidStudent({ user, raids = [], questions = [] }) {
                 </button>
               </div>
 
-              <div className="p-4 rounded-2xl bg-slate-800/90 border border-white/10 text-white text-base md:text-lg font-extrabold leading-relaxed">
-                {currentQuestion.question}
+              <div className="p-4 rounded-2xl bg-slate-800/90 border border-white/10 text-white text-base md:text-lg font-extrabold leading-relaxed space-y-3">
+                <div>{currentQuestion.question}</div>
+                {currentQuestion.imageUrl && (
+                  <img
+                    src={currentQuestion.imageUrl}
+                    alt="Minh họa câu hỏi"
+                    className="max-h-48 mx-auto rounded-xl border border-white/15 object-contain bg-white/5"
+                  />
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

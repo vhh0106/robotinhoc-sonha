@@ -2,6 +2,9 @@ class SoundEngine {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.bgmPlaying = false;
+    this.bgmTimer = null;
+    this.bgmStep = 0;
   }
 
   init() {
@@ -38,6 +41,56 @@ class SoundEngine {
     }
   }
 
+  // Cheerful Roblox/Marimba adventure BGM loop (toggleable by student/teacher)
+  startBgm() {
+    if (this.bgmPlaying) return;
+    this.init();
+    this.bgmPlaying = true;
+    const melody = [
+      523.25, 0, 659.25, 783.99, 1046.5, 0, 783.99, 659.25,
+      587.33, 0, 783.99, 987.77, 783.99, 0, 587.33, 0,
+      659.25, 0, 880.0, 1046.5, 880.0, 0, 659.25, 523.25,
+      698.46, 0, 880.0, 783.99, 659.25, 587.33, 523.25, 0,
+    ];
+    const bass = [261.63, 196.0, 220.0, 174.61];
+
+    const playStep = () => {
+      if (!this.bgmPlaying) return;
+      if (!this.muted) {
+        const s = this.bgmStep % melody.length;
+        const note = melody[s];
+        if (note > 0) {
+          this.tone(note, 0.22, 'triangle', 0.045);
+        }
+        if (s % 4 === 0) {
+          const bar = Math.floor(s / 8) % bass.length;
+          this.tone(bass[bar], 0.34, 'sine', 0.035);
+        }
+      }
+      this.bgmStep += 1;
+    };
+
+    playStep();
+    this.bgmTimer = setInterval(playStep, 250);
+  }
+
+  stopBgm() {
+    this.bgmPlaying = false;
+    if (this.bgmTimer) {
+      clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+  }
+
+  toggleBgm() {
+    if (this.bgmPlaying) {
+      this.stopBgm();
+      return false;
+    }
+    this.startBgm();
+    return true;
+  }
+
   jump() {
     this.tone(240, 0.16, 'triangle', 0.15, 580);
   }
@@ -72,6 +125,11 @@ class SoundEngine {
     this.tone(554.37, 0.1, 'square', 0.11, null, 0.09);
     this.tone(659.25, 0.12, 'square', 0.12, null, 0.18);
     this.tone(880, 0.28, 'triangle', 0.16, null, 0.28);
+  }
+
+  levelUp() {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((n, i) => this.tone(n, 0.18, 'triangle', 0.15, null, i * 0.09));
   }
 
   victory() {

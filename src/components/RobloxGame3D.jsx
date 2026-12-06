@@ -1401,8 +1401,15 @@ export default function RobloxGame3D({ user, stage, questions, onComplete, onExi
                 </div>
               )}
 
-              <div className="p-4 rounded-2xl bg-slate-800/90 border border-white/10 text-white text-base md:text-lg font-extrabold leading-relaxed">
-                {currentQuestion.question}
+              <div className="p-4 rounded-2xl bg-slate-800/90 border border-white/10 text-white text-base md:text-lg font-extrabold leading-relaxed space-y-3">
+                <div>{currentQuestion.question}</div>
+                {currentQuestion.imageUrl && (
+                  <img
+                    src={currentQuestion.imageUrl}
+                    alt="Minh họa câu hỏi"
+                    className="max-h-48 mx-auto rounded-xl border border-white/15 object-contain bg-white/5"
+                  />
+                )}
               </div>
 
               {/* 4 Answer Options */}

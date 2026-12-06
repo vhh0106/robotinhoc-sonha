@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import AvatarPreview3D from './AvatarPreview3D';
+import TrophyRoom3D from './TrophyRoom3D';
 import {
   BACK_ITEM_CATALOG,
   BADGE_CATALOG,
@@ -26,7 +27,9 @@ import {
 import {
   buyShopItemRealtime,
   claimDailyQuestRealtime,
+  computePetLevelFromXp,
   equipCosmeticRealtime,
+  feedPetRealtime,
   hatchMysteryEggRealtime,
 } from '../firebase/realtimeService';
 import { sound } from '../utils/sound';
@@ -102,6 +105,31 @@ export function ShopPanel({ user }) {
     }
   };
 
+  const handleFeedPet = async () => {
+    setBusyId('feed-pet');
+    try {
+      const res = await feedPetRealtime(user, 30, 50);
+      if (res.evolved) {
+        sound.levelUp();
+        showToast(`🌟 THÚ CƯNG ĐÃ TIẾN HÓA LÊN CẤP ${res.nextLevel}! Mở khóa hào quang 3D mới!`);
+      } else {
+        sound.coin();
+        showToast(`🍖 Đã cho Pet ăn! +50 XP Pet (${res.petXp} XP)`);
+      }
+      setPreviewAction('celebrate');
+      setTimeout(() => setPreviewAction('idle'), 1500);
+    } catch (err) {
+      sound.wrong();
+      showToast(err.message || 'Chưa thể cho Pet ăn!', 'err');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const petXp = Number(inv.petXp) || 0;
+  const petLevel = computePetLevelFromXp(petXp);
+  const nextEvoXp = petLevel === 1 ? 100 : petLevel === 2 ? 250 : 250;
+
   return (
     <div className="space-y-5">
       {toast && (
@@ -161,6 +189,34 @@ export function ShopPanel({ user }) {
                 </button>
               )}
             </div>
+
+            {equippedPet && (
+              <div className="p-3 rounded-2xl bg-indigo-950/70 border border-indigo-400/40 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-black text-yellow-300">
+                    🌟 Tiến hóa Pet: Cấp {petLevel}/3 {petLevel === 3 ? '👑 Huyền Thoại' : petLevel === 2 ? '✨ Hào Quang' : '🐣 Bé Con'}
+                  </span>
+                  <span className="text-sky-200 font-bold">
+                    {petLevel >= 3 ? 'MAX' : `${petXp}/${nextEvoXp} XP`}
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-900 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-400 to-pink-500 transition-all"
+                    style={{ width: `${Math.min(100, Math.round((petXp / nextEvoXp) * 100))}%` }}
+                  />
+                </div>
+                {petLevel < 3 && (
+                  <button
+                    disabled={busyId === 'feed-pet' || coins < 30}
+                    onClick={handleFeedPet}
+                    className="blox-btn w-full py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-black text-xs cursor-pointer disabled:opacity-45"
+                  >
+                    🍖 CHO PET ĂN TIẾN HÓA (+50 XP • 30 Xu)
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="p-3 rounded-2xl bg-slate-800/80 border border-white/10 flex items-center justify-between gap-2">
               <div>
@@ -669,6 +725,9 @@ export function QuestsAndBadgesPanel({ user }) {
           })}
         </div>
       </div>
+
+      {/* 3D Trophy & Badge Museum Showcase (Gói 10) */}
+      <TrophyRoom3D user={user} height={280} />
 
       {/* Badges Collection */}
       <div className="bg-slate-900/90 border-2 border-purple-400/30 rounded-3xl p-6 blox-card space-y-4">
